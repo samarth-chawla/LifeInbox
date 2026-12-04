@@ -76,13 +76,15 @@ Migration `005_url_processing.sql` adds the URL queue and extraction fields. Sav
 
 Migration `006_private_uploads.sql` adds reservations and file records. The controlled upload accepts PNG, JPEG, WebP, PDF and UTF-8 TXT. Finalization converts reserved bytes to confirmed usage and queues a file extraction job. The cleanup worker retries storage failures and releases quota only after confirming removal. See the [local setup](../README.md#private-uploads).
 
-## Phase 7 — PDF text extraction and OCR
+## Phase 7 — PDF text extraction and OCR (IMPLEMENTED)
 
 - **Objective and prerequisites.** Make supported PDF, document and image text available for indexing independently of external AI. Requires private uploads, jobs and format decisions.
 - **Likely files and database.** Document extraction/OCR worker handlers, processing status UI and parser fixtures. Use existing file/item extraction state and source revisions. Store normalized text and safe extraction metadata.
 - **Dependencies and routes.** Evaluate a maintained PDF parser, approved format parsers and an OCR engine with required language packs. Reuse item status and retry routes.
 - **Security and tests.** Isolate untrusted parsing with resource limits and no script execution. Test text PDFs, scans, corrupted and oversized inputs, timeouts, repeated execution, job cancellation and access to the preserved original.
 - **Acceptance and deferrals.** Supported text PDFs and OCR fixtures produce searchable text or a visible recoverable failure. Saving works with AI disabled. Defer unsupported formats, hosted OCR until privacy is evaluated, and vector ranking.
+
+The file extraction worker consumes the existing `file_extract` jobs, reads the verified private original, and sends its bytes to a bounded local parser process. PDF.js reads PDF text and renders pages without a text layer for English Tesseract OCR. TXT files use UTF-8 decoding, and supported images use the same local OCR engine. Processing results and previews stay owner-scoped. [Worker setup and limits](../README.md#file-extraction)
 
 ## Phase 8 — Keyword and metadata search
 
@@ -181,4 +183,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 6 is implemented and ready for review. Phase 7 processes the queued file extraction jobs.
+Phase 7 is implemented and ready for review. Phase 8 adds owner-scoped keyword and metadata search.

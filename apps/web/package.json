@@ -11,15 +11,19 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/home.test.mjs",
     "test:auth": "node --test tests/auth/integration.test.mjs",
-    "test:db": "node --conditions=react-server --test tests/db/integration.test.mjs tests/db/trials.test.mjs tests/db/url-jobs.test.mjs",
+    "test:db": "node --conditions=react-server --test tests/db/integration.test.mjs tests/db/trials.test.mjs tests/db/url-jobs.test.mjs tests/db/file-jobs.test.mjs",
     "test:links": "node --conditions=react-server --test --test-isolation=none tests/links/extract.test.mjs",
+    "test:files": "node --conditions=react-server --test --test-isolation=none tests/uploads/extract.test.mjs",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
     "worker:url": "node --conditions=react-server --env-file-if-exists=.env.local scripts/url-worker.mjs",
     "worker:uploads": "node --conditions=react-server --env-file-if-exists=.env.local scripts/upload-worker.mjs",
+    "worker:files": "node --conditions=react-server --env-file-if-exists=.env.local scripts/file-worker.mjs",
     "db:auth-schema": "node --conditions=react-server --env-file-if-exists=.env.local scripts/generate-auth-schema.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1168.0",
+    "@napi-rs/canvas": "1.2.1",
+    "@tesseract.js-data/eng": "1.0.0",
     "better-auth": "1.7.22",
     "file-type": "22.3.0",
     "ipaddr.js": "2.5.0",
@@ -27,10 +31,13 @@
     "next": "16.4.6",
     "nodemailer": "10.5.0",
     "parse5": "8.1.1",
+    "pdfjs-dist": "6.5.438",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "sharp": "0.35.6",
+    "tesseract.js": "7.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

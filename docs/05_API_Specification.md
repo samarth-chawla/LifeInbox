@@ -33,7 +33,7 @@ Titles allow up to 200 characters, note text up to 50,000, and each note up to 2
 
 Phase 5 adds URL items. Create with `{ "kind": "url", "originalUrl": "https://example.org/article", "title": "Optional title" }`. Creation returns 201 with the saved URL and queued status. Use `GET /api/v1/items?kind=url` for a paginated list of saved links. Detail includes the original URL, status, a safe error code, retry availability, and extracted text and metadata when available. GET and DELETE on an item ID accept an optional `kind` filter. PATCH applies to notes.
 
-`POST /api/v1/items/:id/retry` returns 202 for an eligible owner-scoped retry and 409 when the current job cannot be retried. Concurrent requests can queue the same failed job only once. Failed extraction leaves the original URL available.
+`POST /api/v1/items/:id/retry` returns 202 for an eligible owner-scoped URL or file retry and 409 when the current job cannot be retried. Concurrent requests can queue the same failed job only once. Failed extraction preserves the original source.
 
 ## 4. Files
 
@@ -47,6 +47,8 @@ Phase 5 adds URL items. Create with `{ "kind": "url", "originalUrl": "https://ex
 | GET | `/api/v1/files/:id/download` | Phase 11. Recheck ownership and availability, then issue a short-lived signed download or redirect. |
 
 The controlled upload uses the authenticated app origin for all writes. File metadata responses omit storage keys. Insufficient headroom returns `409 UPLOAD_CAPACITY_EXCEEDED`, while trial expiry returns `403 TRIAL_ENDED`.
+
+Finalized file metadata includes `status`, `errorCode`, `canRetry`, and `textPreview`. The preview contains up to 1,200 characters of successfully extracted text. A completed upload or ended trial can still have a pending extraction job.
 
 Distinguish an upload that would exceed remaining capacity from a trial that has ended. Return a stable reason and account-specific limit information. A seven-day deadline or confirmed original bytes reaching the configurable allowance ends the trial, whichever comes first. Show an upgrade prompt while preserving data. Checkout is outside MVP. Download responses use safe filenames and keep underlying objects private. See the [quota accounting rules](04_Database_Schema.md#3-storage-quota-accounting).
 

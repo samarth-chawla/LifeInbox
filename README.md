@@ -28,8 +28,10 @@ Open [LifeInbox locally](http://localhost:3000). The shell runs without service 
 | `npm run test:auth` | Run the HTTP integration tests for authentication, accounts, and notes with a local test inbox. |
 | `npm run test:db` | Run the PostgreSQL repository, ownership, and transaction integration tests. |
 | `npm run test:links` | Test URL validation, redirect handling, response limits, and HTML extraction with fixtures. |
+| `npm run test:files` | Test PDF and TXT extraction and local OCR with synthetic fixtures. |
 | `npm run worker:url` | Run the PostgreSQL worker that extracts saved links. |
 | `npm run worker:uploads` | Reconcile expired uploads and delete originals queued for removal. |
+| `npm run worker:files` | Extract text from saved files and run local OCR. |
 | `npm ls --workspaces --depth=0` | Inspect the workspace packages and their direct dependencies. |
 
 Each root application script delegates to `@lifeinbox/web`. To run a command directly, use `npm run <script> --workspace=@lifeinbox/web`.
@@ -112,7 +114,13 @@ Transient failures receive up to three attempts per run, and eligible failed job
 
 PNG, JPEG, WebP, PDF and UTF-8 text are supported. Each file has a 4 MiB default limit. Set `UPLOAD_MAX_BYTES` to change it, up to 20 MiB and within the request size supported by the host. Uploads pass through the app server, so the bucket needs no browser CORS configuration.
 
-Reservations expire after 15 minutes. The worker clears expired reservations and processes deletions. Quota remains charged until the worker confirms that the object is absent. Use `npm run worker:uploads -- --once` to process at most one cleanup entry. Phase 7 handles the queued text extraction and OCR jobs. Original downloads are scheduled for Phase 11.
+Reservations expire after 15 minutes. The worker clears expired reservations and processes deletions. Quota remains charged until the worker confirms that the object is absent. Use `npm run worker:uploads -- --once` to process at most one cleanup entry. Original downloads are scheduled for Phase 11.
+
+## File extraction
+
+Run `npm run worker:files` in a separate terminal. It uses the same `DATABASE_URL` and private S3 settings as uploads. Run `npm run worker:files -- --once` to handle at most one ready job. Existing uploads already have jobs, and migration 006 covers the queue and text fields.
+
+The worker reads UTF-8 TXT and PDF text layers. It runs English OCR on PNG, JPEG, WebP, and PDF pages without selectable text. The OCR model is installed with npm and runs locally. Each job allows up to 60 PDF pages, 5 pages requiring OCR, 16 megapixels per uploaded image, 100 seconds of parsing, and 200,000 stored text characters. The Files page shows status and a text preview. Eligible failures can be requeued up to twice. The original remains available in Files if extraction fails or the user's trial expires. Keyword search follows in Phase 8.
 
 ## PostgreSQL integration tests
 

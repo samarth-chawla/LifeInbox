@@ -19,6 +19,10 @@ export type SavedFile = {
   mime: string;
   sizeBytes: number;
   createdAt: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  errorCode: string | null;
+  canRetry: boolean;
+  textPreview: string | null;
 };
 
 export function formatUploadBytes(bytes: number) {

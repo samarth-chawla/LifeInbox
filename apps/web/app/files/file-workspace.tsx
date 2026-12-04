@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatUploadBytes, type SavedFile } from "../../lib/uploads";
 
 const uploadErrors: Record<string, string> = {
@@ -15,6 +15,22 @@ const uploadErrors: Record<string, string> = {
   UPLOAD_NOT_AVAILABLE: "The upload is no longer available. Select the file again.",
   UPLOAD_EXPIRED: "The upload expired. Select the file again.",
   TOO_MANY_UPLOADS: "Too many uploads are waiting. Wait for cleanup and try again.",
+  RETRY_UNAVAILABLE: "Extraction cannot be retried right now. Refresh your files for the latest status.",
+};
+
+const statusLabels: Record<SavedFile["status"], string> = {
+  queued: "Queued for extraction",
+  running: "Extracting text",
+  succeeded: "Text ready",
+  failed: "Extraction failed",
+};
+
+const processingErrors: Record<string, string> = {
+  FILE_INVALID_CONTENT: "The file is damaged, encrypted, or could not be read.",
+  FILE_LIMIT_EXCEEDED: "The file exceeds the processing limits.",
+  NO_TEXT: "No readable text was found.",
+  FILE_STORAGE_UNAVAILABLE: "The original file could not be read from storage.",
+  FILE_EXTRACTION_TIMEOUT: "Text extraction ran out of time.",
 };
 
 const primary = "rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-ink disabled:opacity-60";
@@ -39,6 +55,15 @@ export function FileWorkspace({ files, canUpload, maxBytes }: {
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const pending = useRef<{ file: File; title: string; id: string; mime: string } | null>(null);
+  const hasPendingExtraction = files.items.some((file) => file.status === "queued" || file.status === "running");
+
+  useEffect(() => {
+    if (!hasPendingExtraction || busy) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hasPendingExtraction, busy, router]);
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -105,6 +130,22 @@ export function FileWorkspace({ files, canUpload, maxBytes }: {
     }
   }
 
+  async function retry(id: string) {
+    setBusy("Queueing extraction…");
+    setError("");
+    setMessage("");
+    try {
+      await checked(await fetch(`/api/v1/items/${id}/retry`, { method: "POST" }));
+      setMessage("Extraction queued.");
+      router.refresh();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not retry extraction.");
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
   return (
     <div className="grid gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
       <section aria-labelledby="upload-heading" className="self-start rounded-2xl border border-line bg-paper p-5 shadow-sm sm:p-7">
@@ -137,6 +178,18 @@ export function FileWorkspace({ files, canUpload, maxBytes }: {
                 <div className="min-w-0">
                   <p className="wrap-break-word font-medium">{file.title}</p>
                   <p className="wrap-break-word text-sm text-muted">{file.filename} · {formatUploadBytes(file.sizeBytes)} · {date.format(new Date(file.createdAt))}</p>
+                  <p className={`mt-1 text-sm ${file.status === "failed" ? "text-red-800" : "text-accent"}`}>
+                    {statusLabels[file.status]}
+                  </p>
+                  {file.status === "failed" && file.errorCode && processingErrors[file.errorCode] && (
+                    <p className="text-sm text-muted">{processingErrors[file.errorCode]}</p>
+                  )}
+                  {file.textPreview && (
+                    <details className="mt-1 text-sm">
+                      <summary className="cursor-pointer text-accent underline">Extracted text preview</summary>
+                      <p className="mt-1 whitespace-pre-wrap wrap-break-word text-muted">{file.textPreview}</p>
+                    </details>
+                  )}
                 </div>
                 <div className="flex gap-3 text-sm">
                   {confirmDelete === file.id ? (
@@ -144,7 +197,10 @@ export function FileWorkspace({ files, canUpload, maxBytes }: {
                       <button type="button" onClick={() => remove(file.id)} disabled={Boolean(busy)} className="font-semibold text-red-800 underline">Delete permanently</button>
                       <button type="button" onClick={() => setConfirmDelete(null)} disabled={Boolean(busy)} className="text-accent underline">Cancel</button>
                     </>
-                  ) : <button type="button" onClick={() => setConfirmDelete(file.id)} disabled={Boolean(busy)} className="text-red-800 underline">Delete</button>}
+                  ) : <>
+                    {file.canRetry && <button type="button" onClick={() => retry(file.id)} disabled={Boolean(busy)} className="font-semibold text-accent underline">Retry extraction</button>}
+                    <button type="button" onClick={() => setConfirmDelete(file.id)} disabled={Boolean(busy)} className="text-red-800 underline">Delete</button>
+                  </>}
                 </div>
               </li>
             ))}

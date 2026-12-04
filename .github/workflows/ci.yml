@@ -28,6 +28,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:links
+      - run: npm run test:files
       - run: npm run build
       - name: Smoke test the production build
         run: |

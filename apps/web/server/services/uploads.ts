@@ -1,4 +1,5 @@
 import "server-only";
+import { retryFileJob } from "../db/processing-jobs.ts";
 import { randomUUID } from "node:crypto";
 import { createItem } from "../db/items";
 import { getPool } from "../db/pool";
@@ -54,6 +55,16 @@ export function getUpload(ownerId: string, id: string) {
 
 export function getFile(ownerId: string, id: string) {
   return readSavedFile(getPool(), ownerId, id);
+}
+
+export function retryFile(ownerId: string, id: string) {
+  return withTransaction(getPool(), async (db) => {
+    const owner = await db.query("SELECT 1 FROM lifeinbox.owners WHERE id = $1 AND active FOR UPDATE", [ownerId]);
+    if (!owner.rowCount) return uploadError("ACCOUNT_UNAVAILABLE", 403);
+    if (!await readSavedFile(db, ownerId, id)) return uploadError("ITEM_NOT_FOUND", 404);
+    if (!await retryFileJob(db, ownerId, id)) return uploadError("RETRY_UNAVAILABLE", 409);
+    return { item: await readSavedFile(db, ownerId, id), status: 202 } as const;
+  });
 }
 
 export async function getFiles(ownerId: string, page: number) {

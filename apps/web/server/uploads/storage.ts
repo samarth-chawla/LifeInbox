@@ -1,7 +1,11 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { addAbortSignal, Readable } from "node:stream";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { maxSupportedUploadBytes } from "../../lib/uploads.ts";
 import { ServerConfigError } from "../env.ts";
+
+export class StoredFileMismatch extends Error {}
 
 export function createUploadStorage() {
   const { S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY } = process.env;
@@ -26,6 +30,25 @@ export function createUploadStorage() {
   });
 
   return {
+    async read(key: string, sizeBytes: number, signal: AbortSignal) {
+      if (sizeBytes < 1 || sizeBytes > maxSupportedUploadBytes) throw new StoredFileMismatch();
+      const response = await client.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }), { abortSignal: signal });
+      if (!(response.Body instanceof Readable)) throw new Error("Object stream unavailable");
+      const body = response.Body;
+      try {
+        if (response.ContentLength !== sizeBytes) throw new StoredFileMismatch();
+        const bytes = Buffer.alloc(sizeBytes);
+        let offset = 0;
+        for await (const chunk of addAbortSignal(signal, body) as AsyncIterable<Buffer>) {
+          if (offset + chunk.length > sizeBytes) throw new StoredFileMismatch();
+          offset += chunk.copy(bytes, offset);
+        }
+        if (offset !== sizeBytes) throw new StoredFileMismatch();
+        return bytes;
+      } finally {
+        body.destroy();
+      }
+    },
     async put(key: string, bytes: Buffer, mime: string) {
       await client.send(new PutObjectCommand({
         Bucket: S3_BUCKET,

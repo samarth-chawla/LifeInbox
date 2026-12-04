@@ -1,8 +1,9 @@
 import "server-only";
 import type { SavedFile, UploadFormat } from "../../lib/uploads.ts";
+import { fileRetryableErrors } from "./processing-jobs.ts";
 import type { DatabaseQuery } from "./transaction.ts";
 
-type Reservation = Omit<SavedFile, "createdAt"> & {
+type Reservation = Pick<SavedFile, "id" | "title" | "filename" | "kind" | "mime" | "sizeBytes"> & {
   objectKey: string;
   state: "reserved" | "writing" | "stored" | "complete" | "cleanup" | "deleting";
   expired: boolean;
@@ -34,16 +35,26 @@ export async function insertReservation(
   );
 }
 
-const fileColumns = `i.id, i.title, r.filename, i.kind, r.mime, r.size_bytes AS "sizeBytes", i.created_at AS "createdAt"`;
+const fileColumns = `i.id, i.title, r.filename, i.kind, r.mime, r.size_bytes AS "sizeBytes", i.created_at AS "createdAt",
+  COALESCE(j.status, 'failed') AS status, j.manual_retries AS "manualRetries",
+  CASE WHEN j.status IS NULL THEN 'JOB_UNAVAILABLE' ELSE j.error_code END AS "errorCode",
+  CASE WHEN j.status = 'succeeded' THEN left(i.extracted_text, 1200) END AS "textPreview"`;
 const filesJoin = `FROM lifeinbox.files f
   JOIN lifeinbox.items i ON i.owner_id = f.owner_id AND i.id = f.item_id
   JOIN lifeinbox.upload_reservations r ON r.owner_id = f.owner_id AND r.id = f.item_id
+  LEFT JOIN lifeinbox.processing_jobs j ON j.owner_id = i.owner_id AND j.item_id = i.id
+    AND j.source_revision = i.source_revision AND j.kind = 'file_extract'
   WHERE f.owner_id = $1 AND r.state = 'complete'`;
 
-type FileRow = Omit<SavedFile, "createdAt"> & { createdAt: Date };
+type FileRow = Omit<SavedFile, "createdAt" | "canRetry"> & { createdAt: Date; manualRetries: number | null };
 
-function serializeFile(row: FileRow): SavedFile {
-  return { ...row, createdAt: row.createdAt.toISOString() };
+function serializeFile({ manualRetries, ...row }: FileRow): SavedFile {
+  return {
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    canRetry: row.status === "failed" && manualRetries !== null && manualRetries < 2 &&
+      row.errorCode !== null && fileRetryableErrors.includes(row.errorCode),
+  };
 }
 
 export async function readSavedFile(db: DatabaseQuery, ownerId: string, id: string) {

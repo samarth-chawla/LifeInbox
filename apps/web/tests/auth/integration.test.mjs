@@ -78,6 +78,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
 
   const objects = new Map();
   let failDelete = false;
+  let failRead = false;
   const storage = createHttpServer(async (request, response) => {
     const key = request.url?.split("?")[0];
     if (!request.headers.authorization || !key?.startsWith("/private-test/originals/")) {
@@ -103,6 +104,11 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
         objects.delete(key);
         response.writeHead(204).end();
       }
+    } else if (request.method === "GET") {
+      const bytes = objects.get(key);
+      if (failRead) response.writeHead(503).end();
+      else if (bytes) response.writeHead(200, { "Content-Length": bytes.length }).end(bytes);
+      else response.writeHead(404).end();
     } else if (request.method === "HEAD") {
       const bytes = objects.get(key);
       if (bytes) response.writeHead(200, { "Content-Length": bytes.length }).end();
@@ -540,8 +546,8 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     const complete = (id, cookie = secondSession) =>
       request(`/api/v1/items/${id}/files/complete`, { cookie, method: "POST" });
     const state = async () => (await request("/api/v1/me", { cookie: secondSession }).then((response) => response.json())).trial;
-    const runCleanup = async () => {
-      const worker = fileURLToPath(new URL("../../scripts/upload-worker.mjs", import.meta.url));
+    const runWorker = async (name) => {
+      const worker = fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
       const child = spawn(process.execPath, ["--conditions=react-server", worker, "--once"], {
         env: { ...process.env, ...storageEnv, DATABASE_URL: databaseUrl, NODE_ENV: "development" },
         stdio: "ignore",
@@ -549,6 +555,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       });
       return (await once(child, "exit"))[0];
     };
+    const runCleanup = () => runWorker("upload-worker");
 
     assert.equal((await request("/files", { cookie: secondSession })).status, 200);
     assert.equal((await upload(101)).status, 413);
@@ -578,6 +585,8 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     const metadata = (await request(path, { cookie: secondSession }).then((response) => response.json())).files[0];
     assert.equal(metadata.filename, "private.txt");
     assert.equal(metadata.sizeBytes, 100);
+    assert.equal(metadata.status, "queued");
+    assert.equal(metadata.textPreview, null);
     assert.ok(!("objectKey" in metadata));
     const atCap = await state();
     assert.equal(atCap.confirmedBytes, 100);
@@ -591,6 +600,34 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       [secondOwner.owner_id, id],
     );
     assert.equal(rowCount, 1);
+
+    const retryPath = `/api/v1/items/${id}/retry`;
+    const readFile = async () => (await request(path, { cookie: secondSession }).then((response) => response.json())).files[0];
+    failRead = true;
+    assert.equal(await runWorker("file-worker"), 0);
+    assert.equal((await readFile()).status, "queued");
+    await db.query(
+      `UPDATE lifeinbox.processing_jobs SET attempt = 2, available_at = clock_timestamp()
+       WHERE owner_id = $1 AND item_id = $2 AND kind = 'file_extract'`, [secondOwner.owner_id, id],
+    );
+    assert.equal(await runWorker("file-worker"), 0);
+    const failed = await readFile();
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.errorCode, "FILE_STORAGE_UNAVAILABLE");
+    assert.equal(failed.canRetry, true);
+    assert.equal((await request(retryPath, { method: "POST", cookie: firstSession })).status, 404);
+    assert.equal((await request(retryPath, { method: "POST", cookie: secondSession })).status, 202);
+    assert.equal((await request(retryPath, { method: "POST", cookie: secondSession })).status, 409);
+    failRead = false;
+    assert.equal(await runWorker("file-worker"), 0);
+    const extracted = await readFile();
+    assert.equal(extracted.status, "succeeded");
+    assert.equal(extracted.textPreview, data.toString());
+    assert.equal(extracted.canRetry, false);
+    assert.equal((await request(path, { cookie: firstSession })).status, 404);
+    const filesPage = await request("/files", { cookie: secondSession });
+    assert.match(await filesPage.text(), /Extracted text preview/);
+    assert.equal((await state()).confirmedBytes, data.length);
 
     assert.equal((await request(path, { method: "DELETE", cookie: firstSession })).status, 404);
     assert.equal((await request(path, { method: "DELETE", cookie: secondSession })).status, 202);
