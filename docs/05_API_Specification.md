@@ -56,10 +56,12 @@ Distinguish an upload that would exceed remaining capacity from a trial that has
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/v1/search` | Stage 1 keyword and metadata search over the owner's items with type, tag and date filters as supported. |
+| GET | `/api/v1/search` | Keyword and metadata search over the authenticated owner's saved items. |
 | POST | `/api/v1/search/semantic` | Proposed Stage 2 MVP endpoint. Validate embedding permission and search owner-scoped pgvector candidates with supported filters. |
 
-Return item ID, title, content type, snippet, relevant metadata, and relevance or match information where useful. Users can open the underlying item or source. Hybrid ranking follows as Stage 3 after evaluating both retrieval modes. The MVP has no chatbot or answer-generation endpoint.
+Keyword search accepts `q` (up to 120 characters), `kind` (`note`, `url`, `image`, `pdf`, or `document`), `tag` (exact and case-sensitive), `from` and `to` (`YYYY-MM-DD`, inclusive UTC dates), and a one-based `page` from 1 to 100. With keywords, all normalized words must match across the title, tags, note body, URL, filename, or current successful extraction. Filters can be used without keywords. A request with neither keywords nor filters returns an empty page. Invalid or repeated parameters return `400 INVALID_SEARCH`.
+
+The response is `{ items, page, hasMore }`, with up to 20 results ordered by relevance and then by saved time and ID. Each result includes `id`, `kind`, `title`, `createdAt`, `tags`, nullable `filename` and `originalUrl`, and a plain-text `snippet` of up to 360 characters. Responses use `Cache-Control: no-store`. Users can open the saved item or original URL. Private downloads are scheduled for Phase 11. Hybrid ranking follows after evaluating both retrieval modes.
 
 ## 6. Data Export
 

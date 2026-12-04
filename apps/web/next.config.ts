@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   agentRules: false,
   poweredByHeader: false,
   logging: {
-    incomingRequests: { ignore: [/\/api\/auth\//, /\/reset-password/] },
+    incomingRequests: { ignore: [/\/api\/auth\//, /\/reset-password/, /^\/(?:api\/v1\/)?search(?:[/?]|$)/] },
   },
   async headers() {
     return [
@@ -16,13 +16,13 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
-      {
-        source: "/reset-password",
+      ...["/reset-password", "/search"].map((source) => ({
+        source,
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "no-store" },
         ],
-      },
+      })),
     ];
   },
 };

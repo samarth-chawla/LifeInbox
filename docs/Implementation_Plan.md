@@ -86,13 +86,15 @@ Migration `006_private_uploads.sql` adds reservations and file records. The cont
 
 The file extraction worker consumes the existing `file_extract` jobs, reads the verified private original, and sends its bytes to a bounded local parser process. PDF.js reads PDF text and renders pages without a text layer for English Tesseract OCR. TXT files use UTF-8 decoding, and supported images use the same local OCR engine. Processing results and previews stay owner-scoped. [Worker setup and limits](../README.md#file-extraction)
 
-## Phase 8 — Keyword and metadata search
+## Phase 8 — Keyword and metadata search (IMPLEMENTED)
 
 - **Objective and prerequisites.** Deliver Stage 1 search over notes, metadata and available extracted text. Requires Phases 4–7 for end-to-end coverage. Retrieval work can start against notes earlier.
 - **Likely files and database.** Search UI and filters, search service, repository and relevance fixtures. Add PostgreSQL text search and measured indexes, including GIN where suitable.
 - **Dependencies and routes.** PostgreSQL full-text search and `pg`. Implement `GET /api/v1/search` with validated query, bounded pagination, type/tag/date filters, snippets and source links.
 - **Security and tests.** Apply owner and account state before ranking or rendering. Escape snippets and constrain query size and cost. Test expected matches, owner isolation, pending/failed extraction, deleted items and AI-disabled use.
 - **Acceptance and deferrals.** Users can find known items across supported capture types, open their saved item and follow its original URL where applicable. External AI is unnecessary. Private file downloads are accepted in Phase 11. Defer semantic or hybrid scores in this phase.
+
+Migration `007_keyword_search.sql` builds a GIN index on the stored item text vector. Search combines it with current owner-scoped tags and filenames, and rechecks extraction status before ranking. The `/search` page and `/api/v1/search` support keywords, type, tag, and UTC date filters. Results offer bounded plain-text snippets and links back to saved items. [Search setup](../README.md#keyword-search)
 
 ## Phase 9 — Embeddings and pgvector semantic search
 
@@ -183,4 +185,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 7 is implemented and ready for review. Phase 8 adds owner-scoped keyword and metadata search.
+Phase 8 is implemented and ready for review. Phase 9 adds user-controlled embeddings and pgvector semantic retrieval.

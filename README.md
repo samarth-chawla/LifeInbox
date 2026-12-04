@@ -120,7 +120,13 @@ Reservations expire after 15 minutes. The worker clears expired reservations and
 
 Run `npm run worker:files` in a separate terminal. It uses the same `DATABASE_URL` and private S3 settings as uploads. Run `npm run worker:files -- --once` to handle at most one ready job. Existing uploads already have jobs, and migration 006 covers the queue and text fields.
 
-The worker reads UTF-8 TXT and PDF text layers. It runs English OCR on PNG, JPEG, WebP, and PDF pages without selectable text. The OCR model is installed with npm and runs locally. Each job allows up to 60 PDF pages, 5 pages requiring OCR, 16 megapixels per uploaded image, 100 seconds of parsing, and 200,000 stored text characters. The Files page shows status and a text preview. Eligible failures can be requeued up to twice. The original remains available in Files if extraction fails or the user's trial expires. Keyword search follows in Phase 8.
+The worker reads UTF-8 TXT and PDF text layers. It runs English OCR on PNG, JPEG, WebP, and PDF pages without selectable text. The OCR model is installed with npm and runs locally. Each job allows up to 60 PDF pages, 5 pages requiring OCR, 16 megapixels per uploaded image, 100 seconds of parsing, and 200,000 stored text characters. The Files page shows status and a text preview. Eligible failures can be requeued up to twice. The original remains available in Files if extraction fails or the user's trial expires.
+
+## Keyword search
+
+Run `npm run db:migrate` to apply migration 007. Sign in, open **Search**, and enter a word from a saved note, link, filename, tag, or extracted text. Search matches case-insensitive words across the available fields. Use the type, exact tag, or UTC saved-date filters to narrow results. You can also use filters alone.
+
+Open a result to return to its saved note, link, or file. A saved link also offers its original URL. Files and links are searchable by metadata while extraction is queued or has failed. Completed extracted text becomes searchable as soon as the worker saves it. Search works with external AI disabled and after trial expiry.
 
 ## PostgreSQL integration tests
 

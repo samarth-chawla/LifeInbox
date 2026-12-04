@@ -32,9 +32,10 @@ export default async function LinksPage({
       <header className="border-b border-line bg-paper">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <Link href="/" className="font-semibold">LifeInbox</Link>
-          <nav aria-label="Workspace" className="flex gap-5 text-sm font-medium text-accent">
+          <nav aria-label="Workspace" className="flex flex-wrap gap-5 text-sm font-medium text-accent">
             <Link href="/notes" className="hover:underline">Notes</Link>
             <Link href="/files" className="hover:underline">Files</Link>
+            <Link href="/search" className="hover:underline">Search</Link>
             <Link href="/account" className="hover:underline">Account</Link>
           </nav>
         </div>

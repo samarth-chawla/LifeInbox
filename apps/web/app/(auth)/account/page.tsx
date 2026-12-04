@@ -64,6 +64,7 @@ export default async function AccountPage() {
           <Link href="/notes">Open notes</Link>
           <Link href="/links">Saved links</Link>
           <Link href="/files">Files</Link>
+          <Link href="/search">Search</Link>
         </nav>
       )}
       {owner && <SignOutButton />}

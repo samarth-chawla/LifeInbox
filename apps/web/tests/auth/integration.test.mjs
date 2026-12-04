@@ -486,6 +486,34 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
   });
 
   let stagedBeforeExpiry;
+  await t.test("search is private, validates filters and opens owned saved items", async () => {
+    const query = "q=needle%20SearchTag";
+    assert.equal((await request(`/api/v1/search?${query}`)).status, 401);
+    for (const invalid of ["q=one&q=two", "page=101", "from=2026-02-30", "kind=other", "q=!!!"]) {
+      assert.equal((await request(`/api/v1/search?${invalid}`, { cookie: firstSession })).status, 400);
+    }
+    const created = await request(itemsPath, { cookie: firstSession, payload: {
+      kind: "note", title: "Search fixture", noteText: "Owner-specific needle <script>sentinel</script>", tags: ["SearchTag"],
+    } });
+    assert.equal(created.status, 201);
+    const { item } = await created.json();
+    const response = await request(`/api/v1/search?${query}`, { cookie: firstSession });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual((await response.json()).items.map((result) => result.id), [item.id]);
+    const other = await request(`/api/v1/search?${query}`, { cookie: secondSession });
+    assert.deepEqual((await other.json()).items, []);
+    const page = await request(`/search?${query}`, { cookie: firstSession });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+    const html = await page.text();
+    assert.match(html, /Search fixture/);
+    assert.match(html, new RegExp(`/notes\\?note=${item.id}`));
+    assert.doesNotMatch(html, /<script>sentinel<\/script>/u);
+    assert.equal((await request(`/api/v1/items/${item.id}`, { cookie: firstSession, method: "DELETE" })).status, 204);
+    assert.deepEqual((await request(`/api/v1/search?${query}`, { cookie: firstSession }).then((result) => result.json())).items, []);
+  });
+
   await t.test("an expired trial keeps the account available and reports why it ended", async () => {
     const reserved = await request("/api/v1/uploads", {
       cookie: firstSession, payload: { filename: "unfinished.txt", mime: "text/plain", sizeBytes: 4 },
@@ -627,6 +655,10 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal((await request(path, { cookie: firstSession })).status, 404);
     const filesPage = await request("/files", { cookie: secondSession });
     assert.match(await filesPage.text(), /Extracted text preview/);
+    const filePage = await request(`/files?file=${id}`, { cookie: secondSession });
+    assert.match(await filePage.text(), /private\.txt/);
+    const otherFilePage = await request(`/files?file=${id}`, { cookie: firstSession });
+    assert.equal(otherFilePage.status, 404);
     assert.equal((await state()).confirmedBytes, data.length);
 
     assert.equal((await request(path, { method: "DELETE", cookie: firstSession })).status, 404);

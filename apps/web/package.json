@@ -11,7 +11,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/home.test.mjs",
     "test:auth": "node --test tests/auth/integration.test.mjs",
-    "test:db": "node --conditions=react-server --test tests/db/integration.test.mjs tests/db/trials.test.mjs tests/db/url-jobs.test.mjs tests/db/file-jobs.test.mjs",
+    "test:db": "node --conditions=react-server --test tests/db/integration.test.mjs tests/db/trials.test.mjs tests/db/url-jobs.test.mjs tests/db/file-jobs.test.mjs tests/db/search.test.mjs",
     "test:links": "node --conditions=react-server --test --test-isolation=none tests/links/extract.test.mjs",
     "test:files": "node --conditions=react-server --test --test-isolation=none tests/uploads/extract.test.mjs",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",

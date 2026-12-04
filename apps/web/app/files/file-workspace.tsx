@@ -44,8 +44,9 @@ async function checked(response: Response) {
   return response;
 }
 
-export function FileWorkspace({ files, canUpload, maxBytes }: {
+export function FileWorkspace({ files, selected, canUpload, maxBytes }: {
   files: { items: SavedFile[]; page: number; hasMore: boolean };
+  selected: boolean;
   canUpload: boolean;
   maxBytes: number;
 }) {
@@ -100,7 +101,7 @@ export function FileWorkspace({ files, canUpload, maxBytes }: {
       pending.current = null;
       form.reset();
       setMessage("File saved.");
-      if (files.page > 1) router.replace("/files");
+      if (selected || files.page > 1) router.replace("/files");
       else router.refresh();
     } catch (failure) {
       if (failure instanceof Error &&
@@ -121,7 +122,8 @@ export function FileWorkspace({ files, canUpload, maxBytes }: {
       await checked(await fetch(`/api/v1/items/${id}/files`, { method: "DELETE" }));
       setConfirmDelete(null);
       setMessage("File removed from your list. Storage is released after cleanup.");
-      if (files.items.length === 1 && files.page > 1) router.replace(`/files?page=${files.page - 1}`);
+      if (selected) router.replace("/files");
+      else if (files.items.length === 1 && files.page > 1) router.replace(`/files?page=${files.page - 1}`);
       else router.refresh();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not delete the file.");
