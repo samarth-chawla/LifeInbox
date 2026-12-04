@@ -39,10 +39,14 @@ Phase 5 adds URL items. Create with `{ "kind": "url", "originalUrl": "https://ex
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/v1/uploads/presign` | Validate the owned target item, file metadata and capacity. Check trial entitlement, reserve bytes atomically and return time-limited upload instructions. A controlled upload path can be used when direct-upload restrictions cannot be enforced. |
-| POST | `/api/v1/items/:id/files/complete` | Verify reservation ownership, current entitlement and actual object size, MIME type and signature. Finalize once, charge actual bytes, record trial end if the limit is reached, and enqueue processing. |
-| GET | `/api/v1/items/:id/files` | List authorized file metadata. |
-| GET | `/api/v1/files/:id/download` | Recheck ownership and availability, then issue a short-lived signed download or redirect. |
+| POST | `/api/v1/uploads` | Reserve space for a new file item. Accept `filename`, `sizeBytes`, optional `mime` and optional `title`. Return 201 with the reserved item `id` and accepted `mime`. |
+| PUT | `/api/v1/uploads/:id` | Send the original bytes with the accepted MIME as Content-Type. Validate the size and signature, then write the object to private storage. Return 204 when the bytes are stored. |
+| POST | `/api/v1/items/:id/files/complete` | Recheck the reservation and trial. Create the item, charge confirmed bytes and enqueue processing in one transaction. Return 201 with `{ item }`, or 200 for an already finalized upload. |
+| GET | `/api/v1/items/:id/files` | Return owner-authorized metadata as `{ files }` once the upload is finalized. |
+| DELETE | `/api/v1/items/:id/files` | Remove the file from access and return 202. The cleanup worker releases charged bytes after removing the object. |
+| GET | `/api/v1/files/:id/download` | Phase 11. Recheck ownership and availability, then issue a short-lived signed download or redirect. |
+
+The controlled upload uses the authenticated app origin for all writes. File metadata responses omit storage keys. Insufficient headroom returns `409 UPLOAD_CAPACITY_EXCEEDED`, while trial expiry returns `403 TRIAL_ENDED`.
 
 Distinguish an upload that would exceed remaining capacity from a trial that has ended. Return a stable reason and account-specific limit information. A seven-day deadline or confirmed original bytes reaching the configurable allowance ends the trial, whichever comes first. Show an upgrade prompt while preserving data. Checkout is outside MVP. Download responses use safe filenames and keep underlying objects private. See the [quota accounting rules](04_Database_Schema.md#3-storage-quota-accounting).
 

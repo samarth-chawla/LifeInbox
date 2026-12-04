@@ -63,6 +63,7 @@ export default async function AccountPage() {
         <nav aria-label="Workspace" className="mt-6 flex flex-wrap gap-4 font-medium text-accent underline underline-offset-4">
           <Link href="/notes">Open notes</Link>
           <Link href="/links">Saved links</Link>
+          <Link href="/files">Files</Link>
         </nav>
       )}
       {owner && <SignOutButton />}

@@ -34,6 +34,7 @@ export default async function LinksPage({
           <Link href="/" className="font-semibold">LifeInbox</Link>
           <nav aria-label="Workspace" className="flex gap-5 text-sm font-medium text-accent">
             <Link href="/notes" className="hover:underline">Notes</Link>
+            <Link href="/files" className="hover:underline">Files</Link>
             <Link href="/account" className="hover:underline">Account</Link>
           </nav>
         </div>

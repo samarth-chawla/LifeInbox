@@ -66,13 +66,15 @@ The notes page and item API use the existing items and tags tables. Note content
 
 Migration `005_url_processing.sql` adds the URL queue and extraction fields. Saving a link writes the original and job in the same transaction. The worker validates and pins public destinations with Node HTTP(S), uses parse5 to extract plain text and metadata, and commits results only for the current lease and source revision. The Saved Links page shows progress and lets the owner retry eligible failures. See the [local runner instructions](../README.md#saved-links).
 
-## Phase 6 — Private uploads and atomic quota accounting
+## Phase 6 — Private uploads and atomic quota accounting (IMPLEMENTED)
 
 - **Objective and prerequisites.** Add private image, PDF and supported document upload. Requires entitlement and job foundations, file limits/allow-list, and validation of the selected S3-compatible upload path. R2 is the preferred candidate. [R2 presigned URL constraints](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
 - **Likely files and database.** File capture components, storage adapter, upload and reconciliation services. Add `files` and upload reservations. Finalize the immutable object reference, confirmed bytes, trial end when applicable and processing enqueue in a retry-safe sequence.
 - **Dependencies and routes.** S3-compatible SDK and signing support, file signature detection, and an isolated test bucket or compatible local test service. Implement proposed `POST /api/v1/uploads/presign`, `POST /api/v1/items/:id/files/complete` and owner-scoped file metadata reads.
 - **Security and tests.** Bind staging permissions to owner, object key, size and expiry. Verify actual size, MIME and signature before acceptance. Use bounded server-mediated upload if direct signing cannot enforce the required limit. Account for active reservations, keep finalized originals safe from replay and reconcile abandoned objects after upload permissions and writes have settled. Test concurrent reservations and finalizations, last-byte trial end, time expiry during upload, duplicate completion, cross-owner requests, file spoofing and cleanup retries.
 - **Acceptance and deferrals.** Parallel requests cannot exceed the allowance. Valid files remain private, invalid objects never become readable items, and failed uploads leave no permanent quota charge or orphan. Defer public links, export packaging and payment integration.
+
+Migration `006_private_uploads.sql` adds reservations and file records. The controlled upload accepts PNG, JPEG, WebP, PDF and UTF-8 TXT. Finalization converts reserved bytes to confirmed usage and queues a file extraction job. The cleanup worker retries storage failures and releases quota only after confirming removal. See the [local setup](../README.md#private-uploads).
 
 ## Phase 7 — PDF text extraction and OCR
 
@@ -179,4 +181,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 5 is implemented and ready for review. Phase 6 adds private file uploads and connects storage accounting to reservations and finalization.
+Phase 6 is implemented and ready for review. Phase 7 processes the queued file extraction jobs.

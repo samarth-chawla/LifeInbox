@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -75,12 +76,57 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
   });
   t.after(() => new Promise((resolve) => smtp.close(resolve)));
 
+  const objects = new Map();
+  let failDelete = false;
+  const storage = createHttpServer(async (request, response) => {
+    const key = request.url?.split("?")[0];
+    if (!request.headers.authorization || !key?.startsWith("/private-test/originals/")) {
+      response.writeHead(403).end();
+      return;
+    }
+    if (request.method === "PUT") {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      if (request.headers["if-none-match"] !== "*" ||
+          request.headers["content-md5"] !== createHash("md5").update(bytes).digest("base64")) {
+        response.writeHead(400).end();
+      } else if (objects.has(key)) {
+        response.writeHead(412).end();
+      } else {
+        objects.set(key, bytes);
+        response.writeHead(200, { ETag: '"test"' }).end();
+      }
+    } else if (request.method === "DELETE") {
+      if (failDelete) response.writeHead(503).end();
+      else {
+        objects.delete(key);
+        response.writeHead(204).end();
+      }
+    } else if (request.method === "HEAD") {
+      const bytes = objects.get(key);
+      if (bytes) response.writeHead(200, { "Content-Length": bytes.length }).end();
+      else response.writeHead(404).end();
+    } else response.writeHead(405).end();
+  }).listen(0, host);
+  await once(storage, "listening");
+  t.after(() => new Promise((resolve) => storage.close(resolve)));
+  const storageEnv = {
+    S3_ENDPOINT: `http://${host}:${storage.address().port}`,
+    S3_REGION: "auto",
+    S3_BUCKET: "private-test",
+    S3_ACCESS_KEY_ID: "test-key",
+    S3_SECRET_ACCESS_KEY: "test-secret",
+    UPLOAD_MAX_BYTES: "100",
+  };
+
   const port = await availablePort();
   const base = `http://${host}:${port}`;
   const serverFile = fileURLToPath(new URL("serve.mjs", import.meta.url));
   const app = spawn(process.execPath, [serverFile, String(port)], {
     env: {
       ...process.env,
+      ...storageEnv,
       NODE_ENV: "development",
       NEXT_TELEMETRY_DISABLED: "1",
       DATABASE_URL: databaseUrl,
@@ -111,7 +157,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
   const first = `first-${randomUUID()}@example.test`;
   const second = `second-${randomUUID()}@example.test`;
 
-  function request(path, { payload, cookie, headers = {}, method = payload === undefined ? "GET" : "POST" } = {}) {
+  function request(path, { payload, body, cookie, headers = {}, method = payload === undefined ? "GET" : "POST" } = {}) {
     return fetch(new URL(path, base), {
       method,
       redirect: "manual",
@@ -122,7 +168,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
         ...(payload === undefined ? {} : { "Content-Type": "application/json" }),
         ...headers,
       },
-      body: payload === undefined ? undefined : JSON.stringify(payload),
+      body: body ?? (payload === undefined ? undefined : JSON.stringify(payload)),
       signal: AbortSignal.timeout(20_000),
     });
   }
@@ -433,7 +479,17 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal(job.rowCount, 0);
   });
 
+  let stagedBeforeExpiry;
   await t.test("an expired trial keeps the account available and reports why it ended", async () => {
+    const reserved = await request("/api/v1/uploads", {
+      cookie: firstSession, payload: { filename: "unfinished.txt", mime: "text/plain", sizeBytes: 4 },
+    });
+    assert.equal(reserved.status, 201);
+    stagedBeforeExpiry = (await reserved.json()).id;
+    const staged = await request(`/api/v1/uploads/${stagedBeforeExpiry}`, {
+      method: "PUT", cookie: firstSession, headers: { "Content-Type": "text/plain" }, body: "test",
+    });
+    assert.equal(staged.status, 204);
     await db.query(
       `UPDATE lifeinbox.owner_trials SET started_at = now() - interval '168 hours', deadline = now()
        WHERE owner_id = $1`,
@@ -445,6 +501,12 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal(trial.status, "ended");
     assert.equal(trial.endReason, "time");
     assert.equal(trial.endedAt, trial.deadline);
+    const finalized = await request(`/api/v1/items/${stagedBeforeExpiry}/files/complete`, {
+      cookie: firstSession, method: "POST",
+    });
+    assert.equal(finalized.status, 403);
+    assert.deepEqual(await finalized.json(), { code: "TRIAL_ENDED" });
+    assert.equal((await request(`/api/v1/items/${stagedBeforeExpiry}/files`, { cookie: firstSession })).status, 404);
     const page = await request("/account", { cookie: firstSession });
     assert.equal(page.status, 200);
     assert.match(await page.text(), /Free trial ended/);
@@ -467,6 +529,83 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.doesNotMatch(html, /Save note/);
     assert.equal((await request(notePath, { method: "DELETE", cookie: firstSession })).status, 204);
     assert.equal((await request(notePath, { cookie: firstSession })).status, 404);
+  });
+
+  await t.test("private uploads reserve quota, validate bytes, finalize once and reconcile deletion", async () => {
+    const data = Buffer.from("x".repeat(100));
+    const upload = (sizeBytes, filename = "private.txt", mime = "text/plain") =>
+      request("/api/v1/uploads", { cookie: secondSession, payload: { filename, mime, sizeBytes } });
+    const write = (id, body, mime = "text/plain", cookie = secondSession) =>
+      request(`/api/v1/uploads/${id}`, { cookie, body, method: "PUT", headers: { "Content-Type": mime } });
+    const complete = (id, cookie = secondSession) =>
+      request(`/api/v1/items/${id}/files/complete`, { cookie, method: "POST" });
+    const state = async () => (await request("/api/v1/me", { cookie: secondSession }).then((response) => response.json())).trial;
+    const runCleanup = async () => {
+      const worker = fileURLToPath(new URL("../../scripts/upload-worker.mjs", import.meta.url));
+      const child = spawn(process.execPath, ["--conditions=react-server", worker, "--once"], {
+        env: { ...process.env, ...storageEnv, DATABASE_URL: databaseUrl, NODE_ENV: "development" },
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      return (await once(child, "exit"))[0];
+    };
+
+    assert.equal((await request("/files", { cookie: secondSession })).status, 200);
+    assert.equal((await upload(101)).status, 413);
+    assert.equal((await upload(5, "../private.txt")).status, 400);
+    const spoof = await upload(5, "spoof.png", "image/png");
+    assert.equal(spoof.status, 201);
+    const { id: spoofId } = await spoof.json();
+    assert.equal((await write(spoofId, Buffer.from("hello"), "image/png")).status, 400);
+    assert.equal(objects.size, 1, "A spoofed file must not reach storage");
+    for (let index = 0; index < 2; index++) assert.equal(await runCleanup(), 0);
+    assert.equal(objects.size, 0, "Cleanup must remove the upload that missed the trial deadline");
+    assert.equal((await state()).reservedBytes, 0);
+
+    const reservations = await Promise.all([upload(data.length), upload(data.length)]);
+    assert.deepEqual(reservations.map((response) => response.status).sort(), [201, 409]);
+    const { id } = await reservations.find((response) => response.status === 201).json();
+    const path = `/api/v1/items/${id}/files`;
+    assert.equal((await write(id, data, "text/plain", firstSession)).status, 404);
+    assert.equal((await complete(id)).status, 409);
+    assert.equal((await write(id, data)).status, 204);
+    assert.equal(objects.size, 1);
+    assert.equal((await request(path, { cookie: secondSession })).status, 404);
+    assert.equal((await request(path, { cookie: firstSession })).status, 404);
+    assert.equal((await complete(id, firstSession)).status, 404);
+    const finalized = await Promise.all([complete(id), complete(id)]);
+    assert.deepEqual(finalized.map((response) => response.status).sort(), [200, 201]);
+    const metadata = (await request(path, { cookie: secondSession }).then((response) => response.json())).files[0];
+    assert.equal(metadata.filename, "private.txt");
+    assert.equal(metadata.sizeBytes, 100);
+    assert.ok(!("objectKey" in metadata));
+    const atCap = await state();
+    assert.equal(atCap.confirmedBytes, 100);
+    assert.equal(atCap.reservedBytes, 0);
+    assert.equal(atCap.endReason, "storage");
+    assert.equal((await upload(1)).status, 403);
+    assert.equal((await write(id, Buffer.from("y".repeat(100)))).status, 204);
+    assert.deepEqual([...objects.values()], [data]);
+    const { rowCount } = await db.query(
+      "SELECT 1 FROM lifeinbox.processing_jobs WHERE owner_id = $1 AND item_id = $2 AND kind = 'file_extract'",
+      [secondOwner.owner_id, id],
+    );
+    assert.equal(rowCount, 1);
+
+    assert.equal((await request(path, { method: "DELETE", cookie: firstSession })).status, 404);
+    assert.equal((await request(path, { method: "DELETE", cookie: secondSession })).status, 202);
+    assert.equal((await request(path, { cookie: secondSession })).status, 404);
+    failDelete = true;
+    assert.equal(await runCleanup(), 1);
+    assert.equal((await state()).confirmedBytes, 100);
+    failDelete = false;
+    await db.query("UPDATE lifeinbox.upload_reservations SET cleanup_after = now() WHERE owner_id = $1 AND id = $2",
+      [secondOwner.owner_id, id]);
+    assert.equal(await runCleanup(), 0);
+    assert.equal(objects.size, 0);
+    const cleared = await state();
+    assert.equal(cleared.confirmedBytes, 0);
+    assert.equal(cleared.endReason, "storage");
   });
 
   await t.test("missing and inactive owners fail closed", async () => {

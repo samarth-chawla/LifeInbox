@@ -15,10 +15,13 @@
     "test:links": "node --conditions=react-server --test --test-isolation=none tests/links/extract.test.mjs",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
     "worker:url": "node --conditions=react-server --env-file-if-exists=.env.local scripts/url-worker.mjs",
+    "worker:uploads": "node --conditions=react-server --env-file-if-exists=.env.local scripts/upload-worker.mjs",
     "db:auth-schema": "node --conditions=react-server --env-file-if-exists=.env.local scripts/generate-auth-schema.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1168.0",
     "better-auth": "1.7.22",
+    "file-type": "22.3.0",
     "ipaddr.js": "2.5.0",
     "kysely": "0.29.8",
     "next": "16.4.6",

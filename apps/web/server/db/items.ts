@@ -22,15 +22,16 @@ type Item = {
 const itemColumns = `id, kind, title, note_text AS "noteText", original_url AS "originalUrl",
   source_revision AS "sourceRevision", created_at AS "createdAt", updated_at AS "updatedAt"`;
 
-export async function createItem(db: DatabaseQuery, ownerId: string, item: NewItem) {
+export async function createItem(db: DatabaseQuery, ownerId: string, item: NewItem, id?: string) {
   const result = await db.query<Item>(
-    `INSERT INTO lifeinbox.items (owner_id, kind, title, note_text, original_url)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO lifeinbox.items (owner_id, kind, title, note_text, original_url, id)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, gen_random_uuid()))
      RETURNING ${itemColumns}`,
     [
       ownerId, item.kind, item.title,
       item.kind === "note" ? item.noteText : null,
       item.kind === "url" ? item.originalUrl : null,
+      id ?? null,
     ],
   );
   return result.rows[0];

@@ -1,4 +1,5 @@
 import "server-only";
+import { defaultUploadBytes, maxSupportedUploadBytes } from "../lib/uploads.ts";
 
 export class ServerConfigError extends Error {}
 
@@ -84,6 +85,16 @@ export function getTrialAllowanceBytes(): number {
   const bytes = Number(configured);
   if (!configured || !/^\d+$/.test(configured) || !Number.isSafeInteger(bytes) || bytes <= 0) {
     throw new ServerConfigError("TRIAL_STORAGE_ALLOWANCE_BYTES must be a positive integer in bytes");
+  }
+  return bytes;
+}
+
+export function getUploadLimitBytes() {
+  const configured = process.env.UPLOAD_MAX_BYTES?.trim();
+  if (!configured) return defaultUploadBytes;
+  const bytes = Number(configured);
+  if (!/^\d+$/.test(configured) || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > maxSupportedUploadBytes) {
+    throw new ServerConfigError("UPLOAD_MAX_BYTES must be between 1 and 20971520");
   }
   return bytes;
 }

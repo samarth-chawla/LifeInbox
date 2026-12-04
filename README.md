@@ -29,6 +29,7 @@ Open [LifeInbox locally](http://localhost:3000). The shell runs without service 
 | `npm run test:db` | Run the PostgreSQL repository, ownership, and transaction integration tests. |
 | `npm run test:links` | Test URL validation, redirect handling, response limits, and HTML extraction with fixtures. |
 | `npm run worker:url` | Run the PostgreSQL worker that extracts saved links. |
+| `npm run worker:uploads` | Reconcile expired uploads and delete originals queued for removal. |
 | `npm ls --workspaces --depth=0` | Inspect the workspace packages and their direct dependencies. |
 
 Each root application script delegates to `@lifeinbox/web`. To run a command directly, use `npm run <script> --workspace=@lifeinbox/web`.
@@ -103,10 +104,20 @@ The worker handles public HTML on the default HTTP and HTTPS ports. It validates
 
 Transient failures receive up to three attempts per run, and eligible failed jobs allow two manual retries. Keep the worker running for retries and expired leases to be processed. Before deploying a worker, restrict its network egress to public web destinations and configure a database role with only the access it needs.
 
+## Private uploads
+
+1. Create a private R2 or S3-compatible bucket for originals. Disable public access and bucket versioning. Use a credential scoped to that bucket with object read, write and delete permissions and permission to distinguish an absent key from an access error.
+2. Set `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in the ignored `apps/web/.env.local`. For R2, use its S3 API endpoint and set the region to `auto`. Keep the credentials on the server.
+3. Run `npm run db:migrate` to apply migration 006. Run `npm run dev` and `npm run worker:uploads` in separate terminals, then sign in and open **Files**.
+
+PNG, JPEG, WebP, PDF and UTF-8 text are supported. Each file has a 4 MiB default limit. Set `UPLOAD_MAX_BYTES` to change it, up to 20 MiB and within the request size supported by the host. Uploads pass through the app server, so the bucket needs no browser CORS configuration.
+
+Reservations expire after 15 minutes. The worker clears expired reservations and processes deletions. Quota remains charged until the worker confirms that the object is absent. Use `npm run worker:uploads -- --once` to process at most one cleanup entry. Phase 7 handles the queued text extraction and OCR jobs. Original downloads are scheduled for Phase 11.
+
 ## PostgreSQL integration tests
 
 Use a dedicated PostgreSQL database whose name ends in `_test`. In a separate terminal, set `LIFEINBOX_TEST_DATABASE_URL` to that database and set `DATABASE_URL` to the same URL for migration. Run `npm run db:migrate`, then `npm run test:db` for the SQL repository suite. The SQL tests connect directly to PostgreSQL.
 
-For `npm run test:auth`, stop any web development server in this checkout first. The suite starts its own loopback Next.js server and SMTP inbox, creates disposable accounts, and deliberately invalidates sessions and mappings in the test database. Both suites require the dedicated test database. The separate `npm test` command remains the Phase 0 shell smoke test.
+For `npm run test:auth`, stop any web development server in this checkout first. The suite starts its own loopback Next.js server, SMTP inbox and S3 fixture. It creates disposable accounts and deliberately invalidates sessions and mappings in the test database. Both suites require the dedicated test database. The separate `npm test` command remains the Phase 0 shell smoke test.
 
 See [AGENTS.md](AGENTS.md), the [architecture](docs/03_Architecture_Data_Flow.md), and the [implementation plan](docs/Implementation_Plan.md).

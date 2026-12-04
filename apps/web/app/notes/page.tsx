@@ -37,6 +37,7 @@ export default async function NotesPage({
           </Link>
           <nav aria-label="Workspace" className="flex items-center gap-4 text-sm font-medium">
             <Link href="/links" className="text-accent hover:underline">Saved links</Link>
+            <Link href="/files" className="text-accent hover:underline">Files</Link>
             <Link href="/account" className="rounded-lg border border-line px-3.5 py-2 hover:bg-panel">Account</Link>
           </nav>
         </div>
