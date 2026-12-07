@@ -168,6 +168,7 @@ export function LinksWorkspace({ initialList, initialSelected, unavailable, canS
         {selected ? (
           <>
             <h2 className="wrap-break-word font-serif text-3xl">{selected.title}</h2>
+            <Link href={`/items/${selected.id}/metadata`} className="mt-2 inline-block text-sm text-accent underline">Metadata</Link>
             <a href={selected.originalUrl} target="_blank" rel="noopener noreferrer"
               className="mt-2 block wrap-break-word text-sm text-accent underline">{selected.originalUrl}</a>
             <p className="mt-5 text-sm font-semibold" role="status">{statusLabels[selected.status]}</p>

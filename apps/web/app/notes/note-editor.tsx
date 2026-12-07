@@ -122,6 +122,7 @@ export function NoteEditor({
       ) : <p className="mt-3 text-sm">You can still open and delete notes you already saved.</p>}
       {note && (
         <div className="mt-6 border-t border-line pt-4 text-sm">
+          <Link href={`/items/${note.id}/metadata`} className="mb-3 inline-block text-accent underline">Metadata</Link>
           {confirmDelete ? (
             <div className="rounded-xl border border-red-200 bg-red-50 p-4" aria-busy={action === "delete"}>
               <p className="font-medium text-red-950">Delete this note permanently?</p>

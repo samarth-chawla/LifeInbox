@@ -194,6 +194,7 @@ export function FileWorkspace({ files, selected, canUpload, maxBytes }: {
                   )}
                 </div>
                 <div className="flex gap-3 text-sm">
+                  <Link href={`/items/${file.id}/metadata`} className="text-accent underline">Metadata</Link>
                   {confirmDelete === file.id ? (
                     <>
                       <button type="button" onClick={() => remove(file.id)} disabled={Boolean(busy)} className="font-semibold text-red-800 underline">Delete permanently</button>

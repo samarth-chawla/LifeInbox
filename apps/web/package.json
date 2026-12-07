@@ -11,7 +11,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/home.test.mjs",
     "test:auth": "node --test tests/auth/integration.test.mjs",
-    "test:db": "node --conditions=react-server --test tests/db/integration.test.mjs tests/db/trials.test.mjs tests/db/url-jobs.test.mjs tests/db/file-jobs.test.mjs tests/db/search.test.mjs tests/db/semantics.test.mjs",
+    "test:db": "node --conditions=react-server --test tests/db/integration.test.mjs tests/db/trials.test.mjs tests/db/url-jobs.test.mjs tests/db/file-jobs.test.mjs tests/db/search.test.mjs tests/db/semantics.test.mjs tests/db/ai-metadata.test.mjs",
     "test:links": "node --conditions=react-server --test --test-isolation=none tests/links/extract.test.mjs",
     "test:files": "node --conditions=react-server --test --test-isolation=none tests/uploads/extract.test.mjs",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
@@ -19,14 +19,18 @@
     "worker:uploads": "node --conditions=react-server --env-file-if-exists=.env.local scripts/upload-worker.mjs",
     "worker:files": "node --conditions=react-server --env-file-if-exists=.env.local scripts/file-worker.mjs",
     "worker:embeddings": "node --conditions=react-server --env-file-if-exists=.env.local scripts/embedding-worker.mjs",
+    "worker:metadata": "node --conditions=react-server --env-file-if-exists=.env.local scripts/metadata-worker.mjs",
     "model:semantic": "node --conditions=react-server scripts/embedding-model.mjs",
     "db:auth-schema": "node --conditions=react-server --env-file-if-exists=.env.local scripts/generate-auth-schema.mjs"
   },
   "dependencies": {
+    "@ai-sdk/groq": "4.0.91",
+    "@ai-sdk/openai": "4.0.130",
     "@aws-sdk/client-s3": "3.1168.0",
     "@huggingface/transformers": "4.3.2",
     "@napi-rs/canvas": "1.2.1",
     "@tesseract.js-data/eng": "1.0.0",
+    "ai": "7.1.1",
     "better-auth": "1.7.22",
     "file-type": "22.3.0",
     "ipaddr.js": "2.5.0",
@@ -40,7 +44,8 @@
     "react-dom": "19.3.1",
     "server-only": "0.0.1",
     "sharp": "0.35.6",
-    "tesseract.js": "7.0.0"
+    "tesseract.js": "7.0.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

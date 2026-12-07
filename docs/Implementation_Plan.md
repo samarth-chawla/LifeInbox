@@ -106,13 +106,15 @@ Migration `007_keyword_search.sql` builds a GIN index on the stored item text ve
 
 Migration `008_semantic_search.sql` adds pgvector, account opt-in, leased embedding jobs, and owner-scoped chunks. The worker indexes current note text and successful extraction text using a pinned local 384-dimensional English BGE model. Model and source versions constrain retrieval. Source edits and deletion invalidate affected chunks, and opting out clears the owner's semantic index. Search uses exact cosine distance alongside the existing keyword mode. [Semantic search setup](../README.md#semantic-search)
 
-## Phase 10 — Optional AI metadata
+## Phase 10 — Optional AI metadata (IMPLEMENTED)
 
 - **Objective and prerequisites.** Add editable suggestions for titles, summaries, tags or categories. Requires the jobs framework, owner AI settings, provider disclosure and a reviewed provider configuration. This phase can run independently of vector indexing once those prerequisites are available.
 - **Likely files and database.** Account controls, disclosure UI, enrichment service, provider adapter, jobs and tests. Persist suggestion provenance and settings separately from user-entered metadata using the item/settings records or a reviewed equivalent.
 - **Dependencies and routes.** An optional provider SDK or server-side HTTP client. Use `PATCH /api/v1/me/settings` for permission and existing item endpoints for suggestions and user edits. Keep keys server-side.
 - **Security and tests.** Send only disclosed, necessary content after checking current permission. Treat extracted text as untrusted and validate generated fields. Test queued work after revocation, retries, provider failure and preservation of manual edits.
 - **Acceptance and deferrals.** An opted-in user can review and edit suggestions. AI-disabled saving, extraction and lexical search work with no external AI calls. Defer chat, answer generation, automated privileged actions and paid AI tiers.
+
+Migration `009_ai_metadata.sql` adds recorded opt-in, leased owner-scoped suggestion jobs, and approved item summaries. Migration 010 records consent for a specific provider. The worker uses the Vercel AI SDK with direct Groq or OpenAI adapters. It rechecks provider permission before sending a title and a bounded text excerpt from an explicit request. Owners can edit and apply drafts while preserving existing tags. Source changes invalidate stale drafts, and revocation clears pending work and unapproved drafts. Keyword search includes approved summaries. [AI metadata setup](../README.md#optional-ai-metadata)
 
 ## Phase 11 — Individual downloads and complete account export
 
@@ -187,4 +189,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 9 is implemented and ready for review. Phase 10 adds optional AI metadata suggestions.
+Phase 10 is implemented and ready for review. Phase 11 adds authorized individual downloads and complete account exports.

@@ -34,6 +34,7 @@ Open [LifeInbox locally](http://localhost:3000). The shell runs without service 
 | `npm run worker:files` | Extract text from saved files and run local OCR. |
 | `npm run model:semantic` | Download the pinned embedding model into the local cache. |
 | `npm run worker:embeddings` | Index eligible content for owners who enabled semantic search. |
+| `npm run worker:metadata` | Generate drafts for owners who opted into AI suggestions and requested one. |
 | `npm ls --workspaces --depth=0` | Inspect the workspace packages and their direct dependencies. |
 
 Each root application script delegates to `@lifeinbox/web`. To run a command directly, use `npm run <script> --workspace=@lifeinbox/web`.
@@ -135,6 +136,17 @@ Open a result to return to its saved note, link, or file. A saved link also offe
 Use a PostgreSQL database with pgvector available and apply migration 008 with `npm run db:migrate`. From the repository root, run `npm run model:semantic` once to download the pinned English BGE model, then run `npm run worker:embeddings` in a separate terminal. Use `npm run worker:embeddings -- --once` to process at most one item. Git ignores the model cache in `apps/web/.embedding-models`. To use a different location, set the same `EMBEDDING_MODEL_CACHE` environment variable for the download, web server, and worker.
 
 Open **Account** and turn on **Semantic search**. When indexing finishes, open **Search** and select **Meaning**. A note mentioning running shoes can match a query about sneakers. The model processes saved text and queries locally after setup. The worker indexes notes and successful extraction text, up to 48 chunks per item. Turning off semantic search clears the owner's vectors and cancels pending jobs. Keyword search remains available.
+
+## Optional AI metadata
+
+1. Run `npm run db:migrate` from the repository root to apply migrations 009 and 010.
+2. In the ignored `apps/web/.env.local`, set `LLM_PROVIDER=groq` and put the Groq key in `LLM_API_KEY`. For OpenAI, use `LLM_PROVIDER=openai` and an OpenAI project key with Responses API access and billing. Leave the provider and key blank to disable suggestions on the server. [Groq API keys](https://console.groq.com/keys) · [OpenAI API keys](https://platform.openai.com/api-keys)
+3. Restart `npm run dev`. Run `npm run worker:metadata` in a separate terminal. Use `npm run worker:metadata -- --once` to process at most one job.
+4. Sign in, turn on **AI suggestions** in **Account**, then open **Metadata** on a note or a link or file with extracted text. Choose **Request suggestion**, review or edit the draft, and apply it. Select **Replace saved title** if you want to use the draft title. Applying saves the summary and adds the approved tags to your existing tags.
+
+The Vercel AI SDK sends requests directly to the selected provider using its API key. Each request sends the item's title and up to 6,000 characters of text. There is a limit of ten new requests per owner per UTC day. Turning off AI suggestions removes pending jobs and unapproved drafts. Saved metadata remains available. [Groq data controls](https://console.groq.com/docs/your-data) · [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
+
+To switch between Groq and OpenAI, stop the worker, change both environment variables, and restart the app and worker. Users must approve the newly selected provider in **Account** before requesting another suggestion. Approved metadata stays on the item. The worker never falls back to a different provider.
 
 ## PostgreSQL integration tests
 

@@ -11,7 +11,8 @@ The application API uses Next.js Route Handlers under `/api/v1`. The routes belo
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/v1/me` | Return profile, external AI settings, confirmed and reserved bytes, applicable allowance, trial deadline, status, end reason and future upgrade eligibility. |
-| PATCH | `/api/v1/me/settings` | Update user-controlled settings, including external AI permission where AI is available. |
+| GET | `/api/v1/me/settings` | Return `{ semanticSearch: { enabled, indexed, pending, failed }, externalAiEnabled, aiMetadataAvailable, aiMetadataProvider, aiMetadataConsentProvider }`. The provider fields are nullable. |
+| PATCH | `/api/v1/me/settings` | Update `{ semanticSearchEnabled }`, revoke AI opt-in with `{ externalAiEnabled: false }`, or enable it with `{ externalAiEnabled: true, aiMetadataProvider }`. Missing server configuration returns `503 AI_UNAVAILABLE`. A different provider from the one shown to the user returns `409 AI_PROVIDER_CHANGED`. |
 
 Better Auth serves sign-up, sign-in, email verification, recovery, sign-out and session operations through its Next.js handler. Application routes use its verified session to resolve a LifeInbox owner. Use current Better Auth documentation when implementing the provider routes.
 
@@ -34,6 +35,14 @@ Titles allow up to 200 characters, note text up to 50,000, and each note up to 2
 Phase 5 adds URL items. Create with `{ "kind": "url", "originalUrl": "https://example.org/article", "title": "Optional title" }`. Creation returns 201 with the saved URL and queued status. Use `GET /api/v1/items?kind=url` for a paginated list of saved links. Detail includes the original URL, status, a safe error code, retry availability, and extracted text and metadata when available. GET and DELETE on an item ID accept an optional `kind` filter. PATCH applies to notes.
 
 `POST /api/v1/items/:id/retry` returns 202 for an eligible owner-scoped URL or file retry and 409 when the current job cannot be retried. Concurrent requests can queue the same failed job only once. Failed extraction preserves the original source.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/items/:id/metadata` | Return saved item metadata, eligibility and the current draft or job status for the owner. |
+| POST | `/api/v1/items/:id/metadata` | Return 202 and queue an explicit suggestion request for a note or a successful extraction. |
+| PATCH | `/api/v1/items/:id/metadata` | Apply a reviewed `{ requestId, title, summary, tags }` for the current draft. Pass `title: null` to keep the saved title. Keep existing tags and add approved new tags. |
+
+The review response includes `{ item, enabled, available, canEdit, sourceReady, job }`. A job has a request ID, status, nullable draft, and safe error code. The statuses are `queued`, `running`, `ready`, `failed`, and `applied`. Writes require an active trial and recorded opt-in. Repeated requests for a current queued, running, or ready draft reuse it. The route returns `403 AI_DISABLED` when opt-in is off, `409 AI_SOURCE_NOT_READY` when there is no usable text, `409 AI_STALE_DRAFT` if the source changed before approval, and `429 AI_DAILY_LIMIT` after ten new requests in a UTC day. Revoking opt-in cancels pending work and removes unapproved drafts. Approved summaries are searchable.
 
 ## 4. Files
 
@@ -59,11 +68,11 @@ Distinguish an upload that would exceed remaining capacity from a trial that has
 | GET | `/api/v1/search` | Keyword and metadata search over the authenticated owner's saved items. |
 | POST | `/api/v1/search/semantic` | Rank the authenticated owner's indexed items by meaning using exact cosine distance. |
 
-Keyword search accepts `q` (up to 120 characters), `kind` (`note`, `url`, `image`, `pdf`, or `document`), `tag` (exact and case-sensitive), `from` and `to` (`YYYY-MM-DD`, inclusive UTC dates), and a one-based `page` from 1 to 100. With keywords, all normalized words must match across the title, tags, note body, URL, filename, or current successful extraction. Filters can be used without keywords. A request with neither keywords nor filters returns an empty page. Invalid or repeated parameters return `400 INVALID_SEARCH`.
+Keyword search accepts `q` (up to 120 characters), `kind` (`note`, `url`, `image`, `pdf`, or `document`), `tag` (exact and case-sensitive), `from` and `to` (`YYYY-MM-DD`, inclusive UTC dates), and a one-based `page` from 1 to 100. With keywords, all normalized words must match across the title, tags, approved summary, note body, URL, filename, or current successful extraction. Filters can be used without keywords. A request with neither keywords nor filters returns an empty page. Invalid or repeated parameters return `400 INVALID_SEARCH`.
 
 The response is `{ items, page, hasMore }`, with up to 20 results ordered by relevance and then by saved time and ID. Each result includes `id`, `kind`, `title`, `createdAt`, `tags`, nullable `filename` and `originalUrl`, and a plain-text `snippet` of up to 360 characters. Responses use `Cache-Control: no-store`. Users can open the saved item or original URL. Private downloads are scheduled for Phase 11. Hybrid ranking follows after evaluating both retrieval modes.
 
-Semantic search accepts the same parameters as a JSON object with a required `q`. Results use the keyword response shape with a snippet from the closest chunk per item. Owners opt in via `PATCH /api/v1/me/settings` with `{ "semanticSearchEnabled": true }`. `GET /api/v1/me/settings` returns `{ semanticSearch: { enabled, indexed, pending, failed } }`. Setting the flag to `false` deletes the semantic index. The route returns `403 SEMANTIC_DISABLED` when opt-in is off and `503 SEMANTIC_UNAVAILABLE` when local inference is unavailable.
+Semantic search accepts the same parameters as a JSON object with a required `q`. Results use the keyword response shape with a snippet from the closest chunk per item. Owners opt in via `PATCH /api/v1/me/settings` with `{ "semanticSearchEnabled": true }`. Setting the flag to `false` deletes the semantic index. The route returns `403 SEMANTIC_DISABLED` when opt-in is off and `503 SEMANTIC_UNAVAILABLE` when local inference is unavailable.
 
 ## 6. Data Export
 

@@ -136,6 +136,8 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       NODE_ENV: "development",
       NEXT_TELEMETRY_DISABLED: "1",
       EMBEDDING_MODEL_CACHE: fileURLToPath(new URL(`./missing-model-${randomUUID()}/`, import.meta.url)),
+      LLM_PROVIDER: "groq",
+      LLM_API_KEY: "local-test-placeholder",
       DATABASE_URL: databaseUrl,
       BETTER_AUTH_URL: base,
       BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
@@ -527,9 +529,43 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal((await request("/api/v1/search?q=edited", { cookie: firstSession })).status, 200);
     assert.deepEqual(await request(settings, { cookie: secondSession }).then((response) => response.json()), {
       semanticSearch: { enabled: false, indexed: 0, pending: 0, failed: 0 },
+      externalAiEnabled: false, aiMetadataAvailable: true, aiMetadataProvider: "groq", aiMetadataConsentProvider: null,
     });
     assert.equal((await toggle(false)).status, 200);
     assert.equal((await search()).status, 403);
+  });
+
+  await t.test("optional AI drafts require explicit review and preserve existing tags", async () => {
+    const created = await request(itemsPath, { cookie: firstSession, payload: {
+      kind: "note", title: "Existing title", noteText: "A note about receipts.", tags: ["Keep"],
+    } });
+    assert.equal(created.status, 201);
+    const id = (await created.json()).item.id;
+    const path = `/api/v1/items/${id}/metadata`;
+    const toggle = (payload) => request("/api/v1/me/settings", { cookie: firstSession, method: "PATCH", payload });
+    assert.equal((await request(path, { cookie: secondSession })).status, 404);
+    assert.equal((await request(path, { cookie: firstSession, method: "POST" })).status, 403);
+    assert.equal((await toggle({ externalAiEnabled: true, aiMetadataProvider: "openai" })).status, 409);
+    assert.equal((await request(path, { cookie: firstSession, method: "POST" })).status, 403);
+    assert.equal((await toggle({ externalAiEnabled: true, aiMetadataProvider: "groq" })).status, 200);
+    const queued = await request(path, { cookie: firstSession, method: "POST" });
+    assert.equal(queued.status, 202);
+    const { job } = await queued.json();
+    await db.query(`UPDATE lifeinbox.ai_metadata_jobs SET status='ready', draft=$3::jsonb, generated_at=clock_timestamp()
+      WHERE owner_id=$1 AND item_id=$2`, [firstOwner.owner_id, id, JSON.stringify({ title: "Suggested title", summary: "Suggested summary", tags: ["AI"] })]);
+    assert.equal((await request(`/api/v1/items/${id}`, { cookie: firstSession }).then((response) => response.json())).item.title, "Existing title");
+    const payload = { requestId: job.requestId, title: null, summary: "Reviewed receipts summary", tags: ["Reviewed"] };
+    assert.equal((await request(path, { method: "PATCH", cookie: secondSession, payload })).status, 404);
+    const applied = await request(path, { method: "PATCH", cookie: firstSession, payload });
+    assert.equal(applied.status, 200);
+    const approved = (await applied.json()).item;
+    assert.equal(approved.title, "Existing title");
+    assert.deepEqual(approved.tags, ["Keep", "Reviewed"]);
+    const search = await request("/api/v1/search?q=receipts+summary", { cookie: firstSession });
+    assert.equal((await search.json()).items[0].id, id);
+    assert.equal((await toggle({ externalAiEnabled: false })).status, 200);
+    assert.equal((await request(path, { cookie: firstSession }).then((response) => response.json())).item.summary, payload.summary);
+    assert.equal((await request(`/api/v1/items/${id}`, { method: "DELETE", cookie: firstSession })).status, 204);
   });
 
   await t.test("an expired trial keeps the account available and reports why it ended", async () => {

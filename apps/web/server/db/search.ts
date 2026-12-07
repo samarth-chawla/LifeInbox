@@ -20,8 +20,11 @@ export async function searchSavedItems(db: DatabaseQuery, ownerId: string, param
        UNION
        SELECT r.id FROM lifeinbox.upload_reservations r CROSS JOIN terms t
        WHERE r.owner_id = $1 AND r.state = 'complete' AND lifeinbox.search_tokens(r.filename) @@ t.anchor
+       UNION
+       SELECT i.id FROM lifeinbox.items i CROSS JOIN terms t
+       WHERE i.owner_id = $1 AND i.summary IS NOT NULL AND lifeinbox.search_tokens(i.summary) @@ t.anchor
      ), owned AS (
-       SELECT i.id, i.kind, i.title, i.created_at, i.original_url, i.note_text, r.filename,
+       SELECT i.id, i.kind, i.title, i.created_at, i.original_url, i.note_text, i.summary, r.filename,
               coalesce(tags.names, ARRAY[]::text[]) AS tags,
               CASE WHEN j.status = 'succeeded' THEN i.extracted_text END AS extracted_text,
               CASE WHEN j.status = 'succeeded' THEN i.extracted_title END AS extracted_title,
@@ -48,7 +51,7 @@ export async function searchSavedItems(db: DatabaseQuery, ownerId: string, param
          AND ($5::date IS NULL OR i.created_at >= $5::timestamp AT TIME ZONE 'UTC')
          AND ($6::date IS NULL OR i.created_at < ($6::date + 1)::timestamp AT TIME ZONE 'UTC')
      ), searchable AS (
-       SELECT owned.*, item_document || setweight(lifeinbox.search_tokens(concat_ws(' ', filename, array_to_string(tags, ' '))), 'B') AS document
+       SELECT owned.*, item_document || setweight(lifeinbox.search_tokens(concat_ws(' ', summary, filename, array_to_string(tags, ' '))), 'B') AS document
        FROM owned
      ), ranked AS MATERIALIZED (
        SELECT searchable.*, CASE WHEN $2::text IS NULL THEN 0 ELSE ts_rank(document, keywords) END AS rank
@@ -57,9 +60,9 @@ export async function searchSavedItems(db: DatabaseQuery, ownerId: string, param
        ORDER BY rank DESC, created_at DESC, id DESC LIMIT $7 OFFSET $8
      )
      SELECT id, kind, title, created_at AS "createdAt", tags, filename, original_url AS "originalUrl",
-            left(CASE WHEN $2::text IS NULL THEN coalesce(note_text, extracted_text, filename, original_url, title)
+            left(CASE WHEN $2::text IS NULL THEN coalesce(summary, note_text, extracted_text, filename, original_url, title)
                  ELSE ts_headline('simple', concat_ws(' ', note_text, extracted_text, title, extracted_title,
-                       extracted_description, filename, original_url, array_to_string(tags, ' ')), keywords,
+                       extracted_description, summary, filename, original_url, array_to_string(tags, ' ')), keywords,
                        'StartSel="", StopSel="", MaxFragments=2, MinWords=6, MaxWords=20') END, 360) AS snippet
      FROM ranked CROSS JOIN terms ORDER BY rank DESC, created_at DESC, id DESC`,
     [ownerId, params.q, params.kind, params.tag, params.from, params.to, searchLimits.pageSize + 1,
