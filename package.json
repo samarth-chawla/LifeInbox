@@ -26,6 +26,8 @@
     "worker:url": "npm run worker:url --workspace=@lifeinbox/web --",
     "worker:uploads": "npm run worker:uploads --workspace=@lifeinbox/web --",
     "worker:files": "npm run worker:files --workspace=@lifeinbox/web --",
+    "worker:embeddings": "npm run worker:embeddings --workspace=@lifeinbox/web --",
+    "model:semantic": "npm run model:semantic --workspace=@lifeinbox/web --",
     "db:auth-schema": "npm run db:auth-schema --workspace=@lifeinbox/web --"
   },
   "overrides": {

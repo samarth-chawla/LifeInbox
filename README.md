@@ -32,6 +32,8 @@ Open [LifeInbox locally](http://localhost:3000). The shell runs without service 
 | `npm run worker:url` | Run the PostgreSQL worker that extracts saved links. |
 | `npm run worker:uploads` | Reconcile expired uploads and delete originals queued for removal. |
 | `npm run worker:files` | Extract text from saved files and run local OCR. |
+| `npm run model:semantic` | Download the pinned embedding model into the local cache. |
+| `npm run worker:embeddings` | Index eligible content for owners who enabled semantic search. |
 | `npm ls --workspaces --depth=0` | Inspect the workspace packages and their direct dependencies. |
 
 Each root application script delegates to `@lifeinbox/web`. To run a command directly, use `npm run <script> --workspace=@lifeinbox/web`.
@@ -128,9 +130,15 @@ Run `npm run db:migrate` to apply migration 007. Sign in, open **Search**, and e
 
 Open a result to return to its saved note, link, or file. A saved link also offers its original URL. Files and links are searchable by metadata while extraction is queued or has failed. Completed extracted text becomes searchable as soon as the worker saves it. Search works with external AI disabled and after trial expiry.
 
+## Semantic search
+
+Use a PostgreSQL database with pgvector available and apply migration 008 with `npm run db:migrate`. From the repository root, run `npm run model:semantic` once to download the pinned English BGE model, then run `npm run worker:embeddings` in a separate terminal. Use `npm run worker:embeddings -- --once` to process at most one item. Git ignores the model cache in `apps/web/.embedding-models`. To use a different location, set the same `EMBEDDING_MODEL_CACHE` environment variable for the download, web server, and worker.
+
+Open **Account** and turn on **Semantic search**. When indexing finishes, open **Search** and select **Meaning**. A note mentioning running shoes can match a query about sneakers. The model processes saved text and queries locally after setup. The worker indexes notes and successful extraction text, up to 48 chunks per item. Turning off semantic search clears the owner's vectors and cancels pending jobs. Keyword search remains available.
+
 ## PostgreSQL integration tests
 
-Use a dedicated PostgreSQL database whose name ends in `_test`. In a separate terminal, set `LIFEINBOX_TEST_DATABASE_URL` to that database and set `DATABASE_URL` to the same URL for migration. Run `npm run db:migrate`, then `npm run test:db` for the SQL repository suite. The SQL tests connect directly to PostgreSQL.
+Use a dedicated PostgreSQL database with pgvector available whose name ends in `_test`. In a separate terminal, set `LIFEINBOX_TEST_DATABASE_URL` to that database and set `DATABASE_URL` to the same URL for migration. Run `npm run db:migrate`, then `npm run test:db` for the SQL repository suite. The SQL tests connect directly to PostgreSQL. The semantic ranking fixtures use synthetic vectors.
 
 For `npm run test:auth`, stop any web development server in this checkout first. The suite starts its own loopback Next.js server, SMTP inbox and S3 fixture. It creates disposable accounts and deliberately invalidates sessions and mappings in the test database. Both suites require the dedicated test database. The separate `npm test` command remains the Phase 0 shell smoke test.
 

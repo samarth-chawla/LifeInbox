@@ -6,6 +6,7 @@ import { hasSearchFilters, parseSearchParams, searchHref, searchItemHref, search
 import { parsePublicWebUrl } from "../../server/links/url";
 import { requireOwner } from "../../server/require-owner";
 import { searchForOwner } from "../../server/services/search";
+import { searchSemantically } from "../../server/services/semantic-search";
 
 const field = "rounded-lg border border-line bg-white/70 px-3 py-2.5";
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
@@ -18,9 +19,17 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   for (const [key, value] of Object.entries(await searchParams)) {
     for (const part of Array.isArray(value) ? value : value === undefined ? [] : [value]) query.append(key, part);
   }
-  const params = parseSearchParams(query);
+  const modes = query.getAll("mode");
+  const semantic = modes[0] === "semantic";
+  query.delete("mode");
+  const params = modes.length > 1 || (modes.length && !semantic && modes[0] !== "keyword") ? null : parseSearchParams(query);
   const submitted = params && hasSearchFilters(params);
-  const results = owner?.status === 200 && submitted ? await searchForOwner(owner.ownerId, params).catch(() => null) : null;
+  const outcome = owner?.status === 200 && submitted
+    ? await (semantic ? searchSemantically(owner.ownerId, params) : searchForOwner(owner.ownerId, params).then((results) => ({ results })))
+      .catch(() => ({ code: "SEARCH_UNAVAILABLE" } as const))
+    : null;
+  const results = outcome && "results" in outcome ? outcome.results : null;
+  const errorCode = outcome && "code" in outcome ? outcome.code : null;
 
   return (
     <main className="min-h-dvh bg-panel/70">
@@ -40,8 +49,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         {owner?.status === 200 ? (
           <>
             <form action="/search" method="get" className="grid gap-4 rounded-2xl border border-line bg-paper p-5 sm:p-7">
-              <label className="grid gap-2 text-sm font-medium">Keywords
+              <label className="grid gap-2 text-sm font-medium">Search terms
                 <input type="search" name="q" defaultValue={params?.q ?? ""} maxLength={searchLimits.query} className={field} />
+              </label>
+              <label className="grid gap-2 text-sm font-medium">Search by
+                <select name="mode" defaultValue={semantic ? "semantic" : "keyword"} className={field}>
+                  <option value="keyword">Keywords</option><option value="semantic">Meaning</option>
+                </select>
               </label>
               <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
                 <label className="grid gap-2 text-sm font-medium">Type
@@ -66,7 +80,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </div>
             </form>
             {!params && <p role="alert" className="mt-5 text-sm text-red-800">Check your search terms, date range, or filters.</p>}
-            {submitted && !results && <p role="alert" className="mt-5 text-sm text-red-800">Search is temporarily unavailable. Try again shortly.</p>}
+            {params && errorCode && (
+              <p role="alert" className="mt-5 text-sm text-red-800">
+                {errorCode === "INVALID_SEARCH" ? "Enter a query to search by meaning." : errorCode === "SEMANTIC_DISABLED" ? (
+                  <>Enable semantic search in <Link href="/account" className="underline">Account</Link> first.</>
+                ) : "Search is temporarily unavailable."}
+                {semantic && <> <Link href={searchHref(params, 1)} className="underline">Use keyword search</Link></>}
+              </p>
+            )}
             {params && results && (
               <section className="mt-6 rounded-2xl border border-line bg-paper p-5 sm:p-7" aria-labelledby="results-title">
                 <h2 id="results-title" className="font-serif text-3xl">Results</h2>
@@ -88,8 +109,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                 ) : <p className="mt-3 text-sm text-muted">No items matched your search.</p>}
                 {(results.page > 1 || results.hasMore) && (
                   <nav aria-label="Result pages" className="mt-4 flex gap-4 text-sm text-accent underline">
-                    {results.page > 1 && <Link href={searchHref(params, results.page - 1)}>Previous</Link>}
-                    {results.hasMore && <Link href={searchHref(params, results.page + 1)}>Next</Link>}
+                    {results.page > 1 && <Link href={searchHref(params, results.page - 1, semantic)}>Previous</Link>}
+                    {results.hasMore && <Link href={searchHref(params, results.page + 1, semantic)}>Next</Link>}
                   </nav>
                 )}
               </section>

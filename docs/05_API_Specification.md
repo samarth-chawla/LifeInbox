@@ -57,11 +57,13 @@ Distinguish an upload that would exceed remaining capacity from a trial that has
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/v1/search` | Keyword and metadata search over the authenticated owner's saved items. |
-| POST | `/api/v1/search/semantic` | Proposed Stage 2 MVP endpoint. Validate embedding permission and search owner-scoped pgvector candidates with supported filters. |
+| POST | `/api/v1/search/semantic` | Rank the authenticated owner's indexed items by meaning using exact cosine distance. |
 
 Keyword search accepts `q` (up to 120 characters), `kind` (`note`, `url`, `image`, `pdf`, or `document`), `tag` (exact and case-sensitive), `from` and `to` (`YYYY-MM-DD`, inclusive UTC dates), and a one-based `page` from 1 to 100. With keywords, all normalized words must match across the title, tags, note body, URL, filename, or current successful extraction. Filters can be used without keywords. A request with neither keywords nor filters returns an empty page. Invalid or repeated parameters return `400 INVALID_SEARCH`.
 
 The response is `{ items, page, hasMore }`, with up to 20 results ordered by relevance and then by saved time and ID. Each result includes `id`, `kind`, `title`, `createdAt`, `tags`, nullable `filename` and `originalUrl`, and a plain-text `snippet` of up to 360 characters. Responses use `Cache-Control: no-store`. Users can open the saved item or original URL. Private downloads are scheduled for Phase 11. Hybrid ranking follows after evaluating both retrieval modes.
+
+Semantic search accepts the same parameters as a JSON object with a required `q`. Results use the keyword response shape with a snippet from the closest chunk per item. Owners opt in via `PATCH /api/v1/me/settings` with `{ "semanticSearchEnabled": true }`. `GET /api/v1/me/settings` returns `{ semanticSearch: { enabled, indexed, pending, failed } }`. Setting the flag to `false` deletes the semantic index. The route returns `403 SEMANTIC_DISABLED` when opt-in is off and `503 SEMANTIC_UNAVAILABLE` when local inference is unavailable.
 
 ## 6. Data Export
 

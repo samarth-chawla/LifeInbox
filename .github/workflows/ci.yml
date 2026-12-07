@@ -10,6 +10,7 @@ permissions:
 
 env:
   NEXT_TELEMETRY_DISABLED: '1'
+  ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
   web:
@@ -44,7 +45,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: lifeinbox_ci
           POSTGRES_DB: lifeinbox_ci_test

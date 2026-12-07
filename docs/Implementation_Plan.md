@@ -96,13 +96,15 @@ The file extraction worker consumes the existing `file_extract` jobs, reads the 
 
 Migration `007_keyword_search.sql` builds a GIN index on the stored item text vector. Search combines it with current owner-scoped tags and filenames, and rechecks extraction status before ranking. The `/search` page and `/api/v1/search` support keywords, type, tag, and UTC date filters. Results offer bounded plain-text snippets and links back to saved items. [Search setup](../README.md#keyword-search)
 
-## Phase 9 — Embeddings and pgvector semantic search
+## Phase 9 — Embeddings and pgvector semantic search (IMPLEMENTED)
 
 - **Objective and prerequisites.** Deliver Stage 2 semantic retrieval for eligible users before MVP acceptance. Requires indexed text, consent controls and a selected reversible embedding configuration.
 - **Likely files and database.** Provider interface, chunker, embedding job, vector repository and semantic search UI. Enable pgvector and add owner-scoped chunks and embeddings with source revisions, model/provider/version and dimensions. Plan an isolated reindex path when changing model or dimensions.
 - **Dependencies and routes.** PostgreSQL pgvector, an embedding provider adapter or local runtime, and an optional `pg` vector binding helper. Add proposed `POST /api/v1/search/semantic` with filters and the same result/source contract as lexical retrieval.
 - **Security and tests.** Recheck consent for external item or query embedding at dispatch. Ensure valid dimensions, bounded input and owner-scoped similarity queries. Start with exact search. Benchmark HNSW with the selected distance metric and realistic owner filters before adoption. Test consent withdrawal, outages, stale embeddings, model incompatibility, filtered recall and cross-owner isolation. [pgvector indexing and filtering](https://github.com/pgvector/pgvector#indexing)
 - **Acceptance and deferrals.** An enabled user can find and open the saved item from a meaning-based query. Lexical retrieval works through disablement or provider failure. Defer hybrid ranking, generated answers and separate vector storage.
+
+Migration `008_semantic_search.sql` adds pgvector, account opt-in, leased embedding jobs, and owner-scoped chunks. The worker indexes current note text and successful extraction text using a pinned local 384-dimensional English BGE model. Model and source versions constrain retrieval. Source edits and deletion invalidate affected chunks, and opting out clears the owner's semantic index. Search uses exact cosine distance alongside the existing keyword mode. [Semantic search setup](../README.md#semantic-search)
 
 ## Phase 10 — Optional AI metadata
 
@@ -185,4 +187,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 8 is implemented and ready for review. Phase 9 adds user-controlled embeddings and pgvector semantic retrieval.
+Phase 9 is implemented and ready for review. Phase 10 adds optional AI metadata suggestions.

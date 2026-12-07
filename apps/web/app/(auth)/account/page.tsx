@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireOwner } from "../../../server/require-owner";
 import { getAccount } from "../../../server/services/account";
+import { getSemanticStatus } from "../../../server/services/semantic-search";
+import { SemanticSetting } from "./semantic-setting";
 import { SignOutButton } from "./sign-out-button";
 
 const formatNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
@@ -16,7 +18,9 @@ function formatBytes(bytes: number) {
 export default async function AccountPage() {
   const owner = await requireOwner(await headers()).catch(() => null);
   if (owner?.status === 401) redirect("/sign-in");
-  const account = owner?.status === 200 ? await getAccount(owner.ownerId).catch(() => null) : null;
+  const [account, semantic] = owner?.status === 200 ? await Promise.all([
+    getAccount(owner.ownerId).catch(() => null), getSemanticStatus(owner.ownerId).catch(() => null),
+  ]) : [null, null];
   const trial = account?.trial;
 
   return (
@@ -59,6 +63,7 @@ export default async function AccountPage() {
           )}
         </section>
       )}
+      {account && semantic && <SemanticSetting status={semantic} />}
       {account && (
         <nav aria-label="Workspace" className="mt-6 flex flex-wrap gap-4 font-medium text-accent underline underline-offset-4">
           <Link href="/notes">Open notes</Link>

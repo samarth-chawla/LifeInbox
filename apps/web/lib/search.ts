@@ -60,12 +60,13 @@ export function hasSearchFilters(params: SearchParams) {
   return Boolean(params.q || params.kind || params.tag || params.from || params.to);
 }
 
-export function searchHref(params: SearchParams, page: number) {
+export function searchHref(params: SearchParams, page: number, semantic = false) {
   const query = new URLSearchParams();
   for (const key of ["q", "kind", "tag", "from", "to"] as const) {
     if (params[key]) query.set(key, params[key]);
   }
   if (page > 1) query.set("page", String(page));
+  if (semantic) query.set("mode", "semantic");
   return query.size ? `/search?${query}` : "/search";
 }
 

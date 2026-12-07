@@ -135,6 +135,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       ...storageEnv,
       NODE_ENV: "development",
       NEXT_TELEMETRY_DISABLED: "1",
+      EMBEDDING_MODEL_CACHE: fileURLToPath(new URL(`./missing-model-${randomUUID()}/`, import.meta.url)),
       DATABASE_URL: databaseUrl,
       BETTER_AUTH_URL: base,
       BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
@@ -512,6 +513,23 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.doesNotMatch(html, /<script>sentinel<\/script>/u);
     assert.equal((await request(`/api/v1/items/${item.id}`, { cookie: firstSession, method: "DELETE" })).status, 204);
     assert.deepEqual((await request(`/api/v1/search?${query}`, { cookie: firstSession }).then((result) => result.json())).items, []);
+  });
+
+  await t.test("semantic search is optional and keywords work without the local model", async () => {
+    const settings = "/api/v1/me/settings";
+    const semantic = "/api/v1/search/semantic";
+    const search = () => request(semantic, { cookie: firstSession, payload: { q: "find something by meaning" } });
+    const toggle = (enabled) => request(settings, { cookie: firstSession, method: "PATCH", payload: { semanticSearchEnabled: enabled } });
+    assert.equal((await request(semantic, { payload: { q: "meaning" } })).status, 401);
+    assert.equal((await search()).status, 403);
+    assert.equal((await toggle(true)).status, 200);
+    assert.equal((await search()).status, 503);
+    assert.equal((await request("/api/v1/search?q=edited", { cookie: firstSession })).status, 200);
+    assert.deepEqual(await request(settings, { cookie: secondSession }).then((response) => response.json()), {
+      semanticSearch: { enabled: false, indexed: 0, pending: 0, failed: 0 },
+    });
+    assert.equal((await toggle(false)).status, 200);
+    assert.equal((await search()).status, 403);
   });
 
   await t.test("an expired trial keeps the account available and reports why it ended", async () => {
