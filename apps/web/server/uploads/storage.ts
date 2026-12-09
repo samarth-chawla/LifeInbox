@@ -1,7 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { addAbortSignal, Readable } from "node:stream";
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { AbortMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand,
+  ListMultipartUploadsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { maxSupportedUploadBytes } from "../../lib/uploads.ts";
@@ -31,6 +32,14 @@ export function createUploadStorage() {
     maxAttempts: 1,
     requestChecksumCalculation: "WHEN_REQUIRED",
   });
+
+  async function archiveUploads(key: string, signal: AbortSignal) {
+    const { Uploads, IsTruncated } = await client.send(new ListMultipartUploadsCommand({
+      Bucket: S3_BUCKET, Prefix: key,
+    }), { abortSignal: signal });
+    if (IsTruncated) throw new Error("Too many multipart uploads for an export key");
+    return (Uploads ?? []).filter((upload) => upload.Key === key);
+  }
 
   return {
     async read(key: string, sizeBytes: number, signal: AbortSignal) {
@@ -90,6 +99,21 @@ export function createUploadStorage() {
       }
     },
     async remove(key: string) {
+      if (key.startsWith("exports/")) {
+        const signal = AbortSignal.timeout(15_000);
+        const uploads = await archiveUploads(key, signal);
+        for (const { UploadId } of uploads) {
+          if (!UploadId) throw new Error("Multipart upload ID unavailable");
+          try {
+            await client.send(new AbortMultipartUploadCommand({ Bucket: S3_BUCKET, Key: key, UploadId }), { abortSignal: signal });
+          } catch (error) {
+            if (!(error instanceof Error) || error.name !== "NoSuchUpload") throw error;
+          }
+        }
+        if (uploads.length && (await archiveUploads(key, signal)).length) {
+          throw new Error("Multipart archive upload still exists after abort");
+        }
+      }
       await client.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(15_000) });
       try {
         await client.send(new HeadObjectCommand({ Bucket: S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(15_000) });

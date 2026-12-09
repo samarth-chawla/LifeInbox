@@ -22,6 +22,7 @@
     "worker:metadata": "node --conditions=react-server --env-file-if-exists=.env.local scripts/metadata-worker.mjs",
     "worker:exports": "node --conditions=react-server --env-file-if-exists=.env.local scripts/export-worker.mjs",
     "worker:deletions": "node --conditions=react-server --env-file-if-exists=.env.local scripts/deletion-worker.mjs",
+    "ops:queues": "node --env-file-if-exists=.env.local scripts/queue-health.mjs",
     "model:semantic": "node --conditions=react-server scripts/embedding-model.mjs",
     "db:auth-schema": "node --conditions=react-server --env-file-if-exists=.env.local scripts/generate-auth-schema.mjs"
   },
@@ -65,6 +66,7 @@
     "@types/yazl": "3.3.1",
     "adm-zip": "0.6.1",
     "eslint": "^10.14.0",
+    "playwright": "1.65.2",
     "smtp-server": "3.21.4",
     "tailwindcss": "^4.1.0",
     "typescript": "^6.0.0",

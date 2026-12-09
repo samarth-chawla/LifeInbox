@@ -144,6 +144,8 @@ Migration `012_account_deletion.sql` adds the deletion queue, storage cleanup re
 - **Security and tests.** Run two-owner isolation across search, jobs, downloads and exports. Exercise authentication/recovery, SSRF, malformed uploads, quota and trial races, AI opt-out, deletion retries, backup restoration and failure metrics. Validate least-privilege service credentials and logs without private content.
 - **Acceptance and deferrals.** The roadmap acceptance criteria pass, worker throughput and alerting are sufficient for the pilot, and ownership and recovery procedures are documented. Deployment and pilot onboarding require the approved hosting decision. Defer billing, hybrid search and excluded integrations.
 
+Repository checks add two-account browser coverage, an aggregate queue-health command, a synthetic PostgreSQL restore drill in CI, and export hardening for interrupted jobs. The pilot hosting, backup policy, deployed smoke test and operator sign-off are tracked in the [pilot readiness runbook](Pilot_Readiness.md).
+
 ## Phase 14 — Hybrid search follow-on
 
 - **Objective and prerequisites.** Evaluate Stage 3 ranking after lexical and semantic relevance baselines exist and MVP is accepted. Proceed if the measured benefit justifies the cost.
@@ -193,4 +195,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 12 is implemented and ready for review. Phase 13 covers security, reliability and pilot readiness.
+Phase 13 repository changes are ready for review. Local checks passed for the production build, two-account browser flow, database and HTTP tests, queue reporting, synthetic restore, and multipart cleanup on R2. GitHub CI runs its PostgreSQL restore drill after the changes are pushed. Pilot launch requires the hosting, recovery, monitoring, and deployed smoke checks in the [readiness runbook](Pilot_Readiness.md).

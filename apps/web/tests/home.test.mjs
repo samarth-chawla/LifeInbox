@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 test("the LifeInbox home page serves the shell with baseline security headers", async () => {
-  const response = await fetch("http://127.0.0.1:3000", {
+  const response = await fetch(process.env.LIFEINBOX_SMOKE_TEST_URL ?? "http://127.0.0.1:3000", {
     signal: AbortSignal.timeout(30_000),
   });
 

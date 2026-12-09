@@ -37,6 +37,7 @@ Open [LifeInbox locally](http://localhost:3000). The shell runs without service 
 | `npm run worker:metadata` | Generate drafts for owners who opted into AI suggestions and requested one. |
 | `npm run worker:exports` | Build account ZIPs and remove expired export objects. |
 | `npm run worker:deletions` | Remove data and private objects for confirmed account deletion requests. |
+| `npm run ops:queues` | Print aggregate job and cleanup queue health from PostgreSQL. |
 | `npm ls --workspaces --depth=0` | Inspect the workspace packages and their direct dependencies. |
 
 Each root application script delegates to `@lifeinbox/web`. To run a command directly, use `npm run <script> --workspace=@lifeinbox/web`.
@@ -156,7 +157,7 @@ Run `npm run db:migrate` to apply migration 011, then restart the app. Choose **
 
 Run `npm run worker:exports` in a separate terminal. From **Account**, choose **Export my data**. With the worker running, the export progresses from queued to ready and shows **Download export ZIP**. It includes item content and approved metadata, current extracted text, tag relationships, original files, and settings. It uses the same private R2 or S3 bucket. Archives do not use the trial’s original-upload allowance, and downloads and exports remain available after trial expiry.
 
-Exports contain a consistent database snapshot taken when the worker starts an attempt. Original files are immutable. If a file in the snapshot disappears before it can be copied, the worker retries with a fresh snapshot. The ZIP is available for 24 hours after completion. The worker removes expired archives and cleans up failed attempts. An account can have one pending or downloadable export and request at most three new exports per rolling 24 hours. `npm run worker:exports -- --once` checks for one cleanup and one queued job.
+Exports contain a consistent database snapshot taken when the worker starts an attempt. Original files are immutable. If a file in the snapshot disappears before it can be copied, the worker retries with a fresh snapshot. The ZIP is available for 24 hours after completion. The worker removes expired archives and cleans up failed attempts. The storage credential also needs to list and abort multipart uploads for archive cleanup. An account can have one pending or downloadable export and request at most three new exports per rolling 24 hours. `npm run worker:exports -- --once` checks for one cleanup and one queued job.
 
 ## Account deletion
 
@@ -173,3 +174,5 @@ Use a dedicated PostgreSQL database with pgvector available whose name ends in `
 For `npm run test:auth`, stop any web development server in this checkout first. The suite starts its own loopback Next.js server, SMTP inbox and S3 fixture. It creates disposable accounts and deliberately invalidates sessions and mappings in the test database. Both suites require the dedicated test database. The separate `npm test` command remains the Phase 0 shell smoke test.
 
 See [AGENTS.md](AGENTS.md), the [architecture](docs/03_Architecture_Data_Flow.md), and the [implementation plan](docs/Implementation_Plan.md).
+
+See the [pilot readiness runbook](docs/Pilot_Readiness.md) for browser testing, restore verification, and deployment checks.

@@ -1,10 +1,6 @@
 import "server-only";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { finished } from "node:stream/promises";
 import type { Pool } from "pg";
 import { ZipFile } from "yazl";
 import { hasExportLease, type ExportJob } from "../db/exports.ts";
@@ -34,7 +30,7 @@ async function* jsonArray<Row extends { id: string }>(
   yield "\n]\n";
 }
 
-function writeSnapshot(pool: Pool, job: ExportJob, directory: string, signal: AbortSignal) {
+function writeSnapshot(pool: Pool, job: ExportJob, zip: ZipFile, output: Readable, signal: AbortSignal) {
   return withTransaction(pool, async (db) => {
     await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     if (!await hasExportLease(db, job)) return null;
@@ -69,35 +65,42 @@ function writeSnapshot(pool: Pool, job: ExportJob, directory: string, signal: Ab
       originals.push({ objectKey, sizeBytes, path });
       return { ...item, originalFile: { path, filename, sizeBytes, mime } };
     }, signal);
-    await pipeline(Readable.from(items), createWriteStream(join(directory, "items.json"), { mode: 0o600 }), { signal });
-
     const tags = jsonArray(async (after) => (await db.query<{ id: string; name: string }>(
       `SELECT id, name FROM lifeinbox.tags WHERE owner_id = $1 AND ($2::uuid IS NULL OR id > $2)
        ORDER BY id LIMIT 200`, [job.ownerId, after],
     )).rows, (tag) => tag, signal);
-    await pipeline(Readable.from(tags), createWriteStream(join(directory, "tags.json"), { mode: 0o600 }), { signal });
+    const entries = [
+      { path: "metadata/items.json", input: addAbortSignal(signal, Readable.from(items)) },
+      { path: "metadata/tags.json", input: addAbortSignal(signal, Readable.from(tags)) },
+    ];
+    for (const { input, path } of entries) {
+      input.on("error", (error) => output.destroy(error));
+      zip.addReadStream(input, path);
+    }
+    // Close the database snapshot before reading any originals. Keep manifest text off the worker filesystem.
+    await Promise.all(entries.map(({ input }) => finished(input, { cleanup: true })));
     return { ...header, originals };
   });
 }
 
 export async function buildExportArchive(pool: Pool, job: ExportJob, storage: ExportStorage, signal: AbortSignal) {
-  const directory = await mkdtemp(join(tmpdir(), "lifeinbox-export-"));
+  const zip = new ZipFile();
+  const output = zip.outputStream;
+  if (!(output instanceof Readable)) throw new Error("ZIP output stream unavailable");
+  zip.on("error", (error) => output.destroy(error));
+  const stopArchive = new AbortController();
+  const archiveSignal = AbortSignal.any([signal, stopArchive.signal]);
+  const transfer = storage.putArchive(job.objectKey, addAbortSignal(archiveSignal, output), archiveSignal).then(
+    () => ({ ok: true } as const),
+    (error: unknown) => {
+      stopArchive.abort(error);
+      return { ok: false, error } as const;
+    },
+  );
   try {
-    const snapshot = await writeSnapshot(pool, job, directory, signal);
+    const snapshot = await writeSnapshot(pool, job, zip, output, archiveSignal);
+    archiveSignal.throwIfAborted();
     if (!snapshot || !await hasExportLease(pool, job)) return null;
-    const zip = new ZipFile();
-    const output = zip.outputStream;
-    if (!(output instanceof Readable)) throw new Error("ZIP output stream unavailable");
-    zip.on("error", (error) => output.destroy(error));
-    const stopArchive = new AbortController();
-    const archiveSignal = AbortSignal.any([signal, stopArchive.signal]);
-    for (const name of ["items.json", "tags.json"]) {
-      zip.addReadStreamLazy(`metadata/${name}`, (callback) => {
-        const input = createReadStream(join(directory, name), { signal: archiveSignal });
-        input.once("error", (error) => output.destroy(error));
-        callback(null, input);
-      });
-    }
     zip.addBuffer(Buffer.from(JSON.stringify({
       formatVersion: 1, snapshotAt: snapshot.snapshotAt.toISOString(), settings: snapshot.settings,
     }, null, 2) + "\n"), "metadata/account.json");
@@ -115,15 +118,13 @@ export async function buildExportArchive(pool: Pool, job: ExportJob, storage: Ex
         );
       });
     }
-    try {
-      zip.end();
-      await storage.putArchive(job.objectKey, addAbortSignal(archiveSignal, output), archiveSignal);
-      return snapshot.snapshotAt;
-    } finally {
-      stopArchive.abort();
-      output.destroy();
-    }
+    zip.end();
+    const result = await transfer;
+    if (!result.ok) throw result.error;
+    return snapshot.snapshotAt;
   } finally {
-    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    stopArchive.abort();
+    output.destroy();
+    await transfer;
   }
 }

@@ -13,6 +13,7 @@ import { SMTPServer } from "smtp-server";
 
 const host = "127.0.0.1";
 const databaseUrl = process.env.LIFEINBOX_TEST_DATABASE_URL;
+const testBrowser = process.env.LIFEINBOX_TEST_BROWSER === "1";
 
 async function waitFor(check, message, timeout = 30_000) {
   const end = Date.now() + timeout;
@@ -46,7 +47,7 @@ function sessionCookie(response) {
   return cookie.split(";", 1)[0];
 }
 
-test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120_000 }, async (t) => {
+test("Authentication and owner-scoped routes against PostgreSQL", { timeout: testBrowser ? 180_000 : 120_000 }, async (t) => {
   assert.ok(databaseUrl, "Set LIFEINBOX_TEST_DATABASE_URL to a dedicated migrated database");
   const db = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
   t.after(() => db.end());
@@ -78,6 +79,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
   t.after(() => new Promise((resolve) => smtp.close(resolve)));
 
   const objects = new Map();
+  const multipartUploads = new Map();
   let failDelete = false;
   let failRead = false;
   let beforeRead;
@@ -87,6 +89,14 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     const original = key.startsWith("/private-test/originals/");
     const archive = key.startsWith("/private-test/exports/");
     const signed = request.method === "GET" && url.searchParams.has("X-Amz-Signature");
+    if (key === "/private-test/" && request.method === "GET" && url.searchParams.has("uploads")) {
+      if (!request.headers.authorization) return response.writeHead(403).end();
+      const prefix = "/private-test/" + url.searchParams.get("prefix");
+      const uploads = [...multipartUploads].filter(([path]) => path.startsWith(prefix))
+        .map(([path, id]) => `<Upload><Key>${path.slice("/private-test/".length)}</Key><UploadId>${id}</UploadId></Upload>`);
+      return response.writeHead(200, { "Content-Type": "application/xml" })
+        .end(`<ListMultipartUploadsResult><IsTruncated>false</IsTruncated>${uploads.join("")}</ListMultipartUploadsResult>`);
+    }
     if ((!request.headers.authorization && !signed) || (!original && !archive)) {
       response.writeHead(403).end();
       return;
@@ -107,14 +117,23 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     } else if (request.method === "DELETE") {
       if (failDelete) response.writeHead(503).end();
       else {
-        objects.delete(key);
+        const uploadId = url.searchParams.get("uploadId");
+        if (uploadId !== null) {
+          if (multipartUploads.get(key) === uploadId) multipartUploads.delete(key);
+        } else objects.delete(key);
         response.writeHead(204).end();
       }
     } else if (request.method === "GET") {
       const bytes = objects.get(key);
       if (original) await beforeRead?.();
       if (failRead) response.writeHead(503).end();
-      else if (bytes) response.writeHead(200, { "Content-Length": bytes.length }).end(bytes);
+      else if (bytes) {
+        const disposition = url.searchParams.get("response-content-disposition");
+        response.writeHead(200, {
+          "Content-Length": bytes.length,
+          ...(signed && disposition ? { "Content-Disposition": disposition } : {}),
+        }).end(bytes);
+      }
       else response.writeHead(404).end();
     } else if (request.method === "HEAD") {
       const bytes = objects.get(key);
@@ -855,6 +874,10 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     const { export: archive } = await exportRequest.json();
     assert.equal(await runWorker("export-worker"), 0);
     assert.equal((await request(`/api/v1/exports/${archive.id}/download`, { cookie })).status, 303);
+    const archivePath = [...objects.keys()].find((key) => key.startsWith("/private-test/exports/"));
+    assert.ok(archivePath);
+    multipartUploads.set(archivePath, randomUUID());
+    multipartUploads.set(archivePath + ".another-key", randomUUID());
     const staged = await upload("in-flight.txt");
     await db.query("UPDATE lifeinbox.upload_reservations SET state='writing', cleanup_after=now() + interval '15 minutes' WHERE owner_id=$1 AND id=$2",
       [ownerId, staged]);
@@ -902,6 +925,8 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal(await runWorker("deletion-worker"), 0);
     assert.equal(await runWorker("deletion-worker"), 0);
     assert.equal(objects.size, 0);
+    assert.ok(!multipartUploads.has(archivePath));
+    assert.ok(multipartUploads.delete(archivePath + ".another-key"));
     for (const table of ["account_deletions", "account_deletion_objects", "items", "tags", "account_exports", "owner_identities", "upload_reservations", "owner_trials"]) {
       assert.equal((await db.query(`SELECT 1 FROM lifeinbox.${table} WHERE owner_id=$1`, ownerKey)).rowCount, 0);
     }
@@ -955,5 +980,10 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       payload: { email: `limited-${randomUUID()}@example.test`, redirectTo: "/reset-password" },
     });
     assert.equal(limited.status, 429);
+  });
+
+  if (testBrowser) await t.test("two browser accounts can capture, retrieve and delete without sharing data", async () => {
+    const { runBrowserAcceptance } = await import("./browser-flow.mjs");
+    await runBrowserAcceptance({ base, storageOrigin: storageEnv.S3_ENDPOINT, emailMessage, password, runWorker });
   });
 });

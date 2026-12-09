@@ -66,10 +66,45 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - name: Run integration tests against a fresh database
         env:
           LIFEINBOX_TEST_DATABASE_URL: postgresql://lifeinbox_ci@127.0.0.1:5432/lifeinbox_ci_test
+          LIFEINBOX_TEST_BROWSER: '1'
         run: |
           DATABASE_URL="$LIFEINBOX_TEST_DATABASE_URL" npm run db:migrate
           npm run test:db
           npm run test:auth
+          DATABASE_URL="$LIFEINBOX_TEST_DATABASE_URL" npm run ops:queues
+      - name: Restore the synthetic integration database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" sh -eu <<'RESTORE'
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          pg_dump -U lifeinbox_ci -Fc --no-owner --no-privileges -f "$archive" lifeinbox_ci_test
+          createdb -U lifeinbox_ci lifeinbox_restore_test
+          pg_restore -U lifeinbox_ci --no-owner --no-privileges --exit-on-error -d lifeinbox_restore_test "$archive"
+          compare_state() {
+            psql -X -U lifeinbox_ci -d "$1" -Aqt -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT
+            (SELECT extversion FROM pg_extension WHERE extname = 'vector'),
+            (SELECT count(*) FROM lifeinbox.schema_migrations),
+            (SELECT count(*) FROM auth."user"),
+            (SELECT count(*) FROM auth."session"),
+            (SELECT count(*) FROM lifeinbox.owners),
+            (SELECT count(*) FROM lifeinbox.items),
+            (SELECT count(*) FROM lifeinbox.item_tags),
+            (SELECT count(*) FROM lifeinbox.account_exports),
+            (SELECT count(*) FROM lifeinbox.account_deletions),
+            (SELECT count(*) FROM lifeinbox.account_deletion_objects),
+            (SELECT md5(string_agg(row_to_json(i)::text, E'\n' ORDER BY i.owner_id, i.id)) FROM lifeinbox.items i);
+          SQL
+          }
+          source_state=$(compare_state lifeinbox_ci_test)
+          restored_state=$(compare_state lifeinbox_restore_test)
+          test -n "$source_state"
+          test "$source_state" = "$restored_state"
+          echo "Synthetic backup and restore matched"
+          RESTORE
