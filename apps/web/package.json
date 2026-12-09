@@ -21,6 +21,7 @@
     "worker:embeddings": "node --conditions=react-server --env-file-if-exists=.env.local scripts/embedding-worker.mjs",
     "worker:metadata": "node --conditions=react-server --env-file-if-exists=.env.local scripts/metadata-worker.mjs",
     "worker:exports": "node --conditions=react-server --env-file-if-exists=.env.local scripts/export-worker.mjs",
+    "worker:deletions": "node --conditions=react-server --env-file-if-exists=.env.local scripts/deletion-worker.mjs",
     "model:semantic": "node --conditions=react-server scripts/embedding-model.mjs",
     "db:auth-schema": "node --conditions=react-server --env-file-if-exists=.env.local scripts/generate-auth-schema.mjs"
   },

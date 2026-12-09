@@ -126,13 +126,15 @@ Migration `009_ai_metadata.sql` adds recorded opt-in, leased owner-scoped sugges
 
 Migration `011_account_exports.sql` adds owner-scoped export jobs and durable cleanup for each archive attempt. The export worker assembles a ZIP from a consistent database snapshot and immutable originals, and retries with a new snapshot if a file disappears before it can be read. Private download links last up to 60 seconds. A completed archive is available for 24 hours, and exports and individual downloads remain available after trial expiry. [Download and export setup](../README.md#private-downloads-and-account-export)
 
-## Phase 12 — Account deletion and cleanup
+## Phase 12 — Account deletion and cleanup (IMPLEMENTED)
 
 - **Objective and prerequisites.** Coordinate authorized account deletion through LifeInbox and Better Auth. Requires export/object cleanup paths, jobs, and the approved retention and backup policy.
 - **Likely files and database.** Account settings confirmation UI, deletion service, Better Auth lifecycle integration, cleanup worker and audit tests. Persist an owner-scoped deletion operation and cleanup progress, preserving private object references until removal is verified.
 - **Dependencies and routes.** Reuse Better Auth, PostgreSQL and S3-compatible storage. Implement the proposed `DELETE /api/v1/me` with recent authentication and durable acknowledgement. Use documented Better Auth deletion APIs and hooks. [Better Auth deletion](https://better-auth.com/docs/concepts/users-accounts#delete-user)
 - **Security and tests.** Mark the owner as deleting and block access, invalidate normal jobs and revoke sessions. Permit only scoped cleanup for deleting accounts. Prevent in-flight uploads or jobs from recreating records. Retry cleanup of originals, staged objects, archives, embeddings, extracted data, jobs and metadata. Remove auth and application records in a sequence that preserves recovery references. Test duplicate deletion, failures between storage and DB operations, revoked access, old signed links and orphan reconciliation.
 - **Acceptance and deferrals.** Access is blocked promptly, cleanup resumes after failure, and no private files or linked auth accounts are orphaned. Logs retain only approved audit state. Defer account recovery after deletion until policy calls for it.
+
+Migration `012_account_deletion.sql` adds the deletion queue, storage cleanup references, password confirmation rate limits, and database guards for Better Auth sessions. A confirmed request blocks the owner and revokes sessions in one transaction. The worker removes private objects, deletes the Better Auth identity, then purges the remaining application records. Backup retention and restore policy remain a production release decision. [Account deletion setup](../README.md#account-deletion)
 
 ## Phase 13 — Security, reliability and pilot readiness
 
@@ -191,4 +193,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 11 is implemented and ready for review. Phase 12 adds authenticated account deletion and retryable cleanup.
+Phase 12 is implemented and ready for review. Phase 13 covers security, reliability and pilot readiness.

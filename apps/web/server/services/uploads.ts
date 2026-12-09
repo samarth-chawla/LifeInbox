@@ -3,7 +3,7 @@ import { retryFileJob } from "../db/processing-jobs.ts";
 import { randomUUID } from "node:crypto";
 import { createItem } from "../db/items";
 import { getPool } from "../db/pool";
-import { withTransaction } from "../db/transaction";
+import { withTransaction, type DatabaseQuery } from "../db/transaction";
 import { insertReservation, listSavedFiles, readReservation, readSavedFile, reservationColumns } from "../db/uploads";
 import { createUploadStorage } from "../uploads/storage";
 import { matchesFileSignature, validateUpload } from "../uploads/validation";
@@ -96,8 +96,8 @@ export async function beginUpload(ownerId: string, id: string) {
   return reservation ? { reservation } : uploadError("UPLOAD_NOT_AVAILABLE", 409);
 }
 
-export async function failUploadWrite(ownerId: string, id: string, objectMayExist: boolean) {
-  await getPool().query(
+function markUploadWriteFailed(db: DatabaseQuery, ownerId: string, id: string, objectMayExist: boolean) {
+  return db.query(
     `UPDATE lifeinbox.upload_reservations
      SET state = 'cleanup', cleanup_after = CASE WHEN $3 THEN cleanup_after ELSE clock_timestamp() END
      WHERE owner_id = $1 AND id = $2 AND state = 'writing' AND cleanup_token IS NULL`,
@@ -105,26 +105,37 @@ export async function failUploadWrite(ownerId: string, id: string, objectMayExis
   );
 }
 
+export async function failUploadWrite(ownerId: string, id: string, objectMayExist: boolean) {
+  await markUploadWriteFailed(getPool(), ownerId, id, objectMayExist);
+}
+
 export async function storeUpload(ownerId: string, reservation: Reservation, bytes: Buffer, storage: Storage) {
-  const pool = getPool();
   if (bytes.length !== reservation.sizeBytes || !await matchesFileSignature(bytes, reservation.mime)) {
     await failUploadWrite(ownerId, reservation.id, false);
     return uploadError("INVALID_FILE_CONTENT", 400);
   }
-  try {
-    await storage.put(reservation.objectKey, bytes, reservation.mime);
-  } catch {
-    await failUploadWrite(ownerId, reservation.id, true);
-    return uploadError("UPLOAD_STORAGE_UNAVAILABLE", 503);
-  }
-  const stored = await pool.query(
-    `UPDATE lifeinbox.upload_reservations SET state = 'stored', cleanup_after = expires_at
-     WHERE owner_id = $1 AND id = $2 AND state = 'writing' AND cleanup_token IS NULL
-       AND expires_at > clock_timestamp()`,
-    [ownerId, reservation.id],
-  );
-  if (!stored.rowCount) await failUploadWrite(ownerId, reservation.id, false);
-  return stored.rowCount ? { status: 204 } : uploadError("UPLOAD_EXPIRED", 409);
+  return withTransaction(getPool(), async (db) => {
+    // The owner lock prevents account deletion from overtaking a dispatched write.
+    const owner = await db.query("SELECT 1 FROM lifeinbox.owners WHERE id = $1 AND active FOR UPDATE", [ownerId]);
+    if (!owner.rowCount) return uploadError("ACCOUNT_UNAVAILABLE", 403);
+    const pending = await db.query(
+      `SELECT 1 FROM lifeinbox.upload_reservations WHERE owner_id = $1 AND id = $2 AND state = 'writing'
+        AND cleanup_token IS NULL AND expires_at > clock_timestamp() FOR UPDATE`, [ownerId, reservation.id],
+    );
+    if (!pending.rowCount) return uploadError("UPLOAD_EXPIRED", 409);
+    try {
+      await storage.put(reservation.objectKey, bytes, reservation.mime);
+    } catch {
+      await markUploadWriteFailed(db, ownerId, reservation.id, true);
+      return uploadError("UPLOAD_STORAGE_UNAVAILABLE", 503);
+    }
+    const stored = await db.query(
+      `UPDATE lifeinbox.upload_reservations SET state = 'stored', cleanup_after = expires_at
+       WHERE owner_id = $1 AND id = $2 AND expires_at > clock_timestamp()`, [ownerId, reservation.id],
+    );
+    if (!stored.rowCount) await markUploadWriteFailed(db, ownerId, reservation.id, false);
+    return stored.rowCount ? { status: 204 } : uploadError("UPLOAD_EXPIRED", 409);
+  });
 }
 
 export async function completeUpload(ownerId: string, id: string) {

@@ -73,7 +73,7 @@ export function claimExport(pool: Pool) {
          SELECT e.owner_id, e.id FROM lifeinbox.account_exports e JOIN lifeinbox.owners o ON o.id = e.owner_id AND o.active
          WHERE e.attempt < 3 AND ((e.status = 'queued' AND e.available_at <= clock_timestamp())
            OR (e.status = 'running' AND e.lease_expires_at <= clock_timestamp()))
-         ORDER BY e.available_at, e.created_at LIMIT 1 FOR UPDATE OF e SKIP LOCKED
+         ORDER BY e.available_at, e.created_at LIMIT 1 FOR UPDATE OF e, o SKIP LOCKED
        )
        UPDATE lifeinbox.account_exports e SET status = 'running', attempt = e.attempt + 1,
          lease_token = gen_random_uuid(), lease_expires_at = clock_timestamp() + interval '10 minutes', error_code = NULL

@@ -7,6 +7,7 @@ import { getSemanticStatus } from "../../../server/services/semantic-search";
 import { getAiMetadataSettings } from "../../../server/services/ai-metadata";
 import { getLatestExport } from "../../../server/services/exports";
 import { AccountExportSection } from "./account-export";
+import { DeleteAccount } from "./delete-account";
 import { AiMetadataSetting } from "./ai-metadata-setting";
 import { SemanticSetting } from "./semantic-setting";
 import { SignOutButton } from "./sign-out-button";
@@ -73,6 +74,7 @@ export default async function AccountPage() {
       {account && <AiMetadataSetting enabled={ai?.externalAiEnabled ?? false}
         provider={ai?.aiMetadataProvider ?? null} consentProvider={ai?.aiMetadataConsentProvider ?? null} />}
       {account && <AccountExportSection initial={latestExport} />}
+      {account && <DeleteAccount />}
       {account && (
         <nav aria-label="Workspace" className="mt-6 flex flex-wrap gap-4 font-medium text-accent underline underline-offset-4">
           <Link href="/notes">Open notes</Link>

@@ -89,4 +89,6 @@ ZIP format version 1 contains `metadata/items.json`, `metadata/tags.json`, `meta
 
 ## 7. Account Deletion
 
-A proposed `DELETE /api/v1/me` verifies recent authentication, resolves the owner, blocks access, revokes sessions and durably initiates retryable cleanup. Repeated requests or job attempts must be safe. Coordinate Better Auth identity deletion with removal of application data, private originals, embeddings, jobs and export archives. Preserve only the cleanup state and minimal references needed for completion and the approved retention policy.
+`DELETE /api/v1/me` accepts `{ password, confirmation: "DELETE" }` from a verified session and same-origin request. It verifies the current Better Auth password. It returns `202 { status: "queued" }` after blocking access, revoking all sessions, and recording the cleanup job in one transaction. Wrong passwords return 400 and attempts beyond five per 15 minutes return 429. Revoked sessions receive 401 on repeat requests. Trial status does not prevent deletion.
+
+The worker verifies removal of private originals, staged uploads, and export archives before deleting the Better Auth identity and application data. Leased jobs resume after interruption, and failed cleanup keeps the records needed for a retry.

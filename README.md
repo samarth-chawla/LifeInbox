@@ -36,6 +36,7 @@ Open [LifeInbox locally](http://localhost:3000). The shell runs without service 
 | `npm run worker:embeddings` | Index eligible content for owners who enabled semantic search. |
 | `npm run worker:metadata` | Generate drafts for owners who opted into AI suggestions and requested one. |
 | `npm run worker:exports` | Build account ZIPs and remove expired export objects. |
+| `npm run worker:deletions` | Remove data and private objects for confirmed account deletion requests. |
 | `npm ls --workspaces --depth=0` | Inspect the workspace packages and their direct dependencies. |
 
 Each root application script delegates to `@lifeinbox/web`. To run a command directly, use `npm run <script> --workspace=@lifeinbox/web`.
@@ -156,6 +157,14 @@ Run `npm run db:migrate` to apply migration 011, then restart the app. Choose **
 Run `npm run worker:exports` in a separate terminal. From **Account**, choose **Export my data**. With the worker running, the export progresses from queued to ready and shows **Download export ZIP**. It includes item content and approved metadata, current extracted text, tag relationships, original files, and settings. It uses the same private R2 or S3 bucket. Archives do not use the trial’s original-upload allowance, and downloads and exports remain available after trial expiry.
 
 Exports contain a consistent database snapshot taken when the worker starts an attempt. Original files are immutable. If a file in the snapshot disappears before it can be copied, the worker retries with a fresh snapshot. The ZIP is available for 24 hours after completion. The worker removes expired archives and cleans up failed attempts. An account can have one pending or downloadable export and request at most three new exports per rolling 24 hours. `npm run worker:exports -- --once` checks for one cleanup and one queued job.
+
+## Account deletion
+
+Run `npm run db:migrate` to apply migration 012, restart the web app, and run `npm run worker:deletions` in a separate terminal. On a verified disposable account, save a note, upload a file, and generate an export. In **Account → Delete account**, enter the current password and type **DELETE**. The request signs out all sessions and prevents new sign-ins immediately. Cleanup removes originals, staged uploads, and export archives before removing the Better Auth identity and remaining application records. Account deletion also works after trial expiry.
+
+Check for `LifeInbox account deletion complete` in the worker terminal. An upload or export that had started writing can keep cleanup waiting until its write window has passed. Storage errors are retried with backoff. After five consecutive failures, the account stays blocked and the worker keeps its cleanup records. Once the error is fixed, run `npm run worker:deletions -- --retry-failed` to resume those jobs. `--once` processes one step.
+
+Deletion removes active database and storage records. Links already issued can last until their short expiry or until the object is removed. Production backup retention and restore procedures follow the hosting configuration and must be confirmed before release.
 
 ## PostgreSQL integration tests
 

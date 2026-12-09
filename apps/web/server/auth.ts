@@ -11,7 +11,8 @@ import { readAccountTrial } from "./services/trials";
 
 const verificationCodeMinutes = 5;
 
-async function sendVerificationEmail({ user, url }: { user: { email: string }; url: string }): Promise<void> {
+async function sendVerificationEmail({ user, url }: { user: { id: string; email: string }; url: string }): Promise<void> {
+  if (!await findActiveOwnerId(user.id)) return;
   let codeInstructions = "";
   try {
     const otp = await getAuth().api.createVerificationOTP({
@@ -50,7 +51,9 @@ function createAuth() {
       minPasswordLength: 12,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: 30 * 60,
-      sendResetPassword: ({ user, url }) => sendAuthMail(user.email, "Reset your LifeInbox password", url),
+      sendResetPassword: async ({ user, url }) => {
+        if (await findActiveOwnerId(user.id)) await sendAuthMail(user.email, "Reset your LifeInbox password", url);
+      },
     },
     emailVerification: {
       sendOnSignUp: true,
@@ -59,6 +62,13 @@ function createAuth() {
     },
     session: { cookieCache: { enabled: false } },
     databaseHooks: {
+      verification: {
+        create: {
+          before: async ({ identifier, value }) => {
+            if (identifier.startsWith("reset-password:") && !await findActiveOwnerId(value)) return false;
+          },
+        },
+      },
       session: {
         create: {
           before: async (session) => {

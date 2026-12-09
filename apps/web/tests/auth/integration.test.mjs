@@ -136,6 +136,22 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
   const port = await availablePort();
   const base = `http://${host}:${port}`;
   const serverFile = fileURLToPath(new URL("serve.mjs", import.meta.url));
+  const authEnv = {
+    DATABASE_URL: databaseUrl,
+    BETTER_AUTH_URL: base,
+    BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
+    AUTH_SMTP_URL: `smtp://${host}:${smtp.server.address().port}`,
+    AUTH_EMAIL_FROM: "lifeinbox@example.test",
+  };
+  async function runWorker(name) {
+    const worker = fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
+    const child = spawn(process.execPath, ["--conditions=react-server", worker, "--once"], {
+      env: { ...process.env, ...storageEnv, ...authEnv, NODE_ENV: "development" },
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    return (await once(child, "exit"))[0];
+  }
   const app = spawn(process.execPath, [serverFile, String(port)], {
     env: {
       ...process.env,
@@ -145,11 +161,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       EMBEDDING_MODEL_CACHE: fileURLToPath(new URL(`./missing-model-${randomUUID()}/`, import.meta.url)),
       LLM_PROVIDER: "groq",
       LLM_API_KEY: "local-test-placeholder",
-      DATABASE_URL: databaseUrl,
-      BETTER_AUTH_URL: base,
-      BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
-      AUTH_SMTP_URL: `smtp://${host}:${smtp.server.address().port}`,
-      AUTH_EMAIL_FROM: "lifeinbox@example.test",
+      ...authEnv,
       TRIAL_STORAGE_ALLOWANCE_BYTES: "100",
       AUTH_TRUSTED_CLIENT_IP_HEADER: "x-lifeinbox-test-ip",
     },
@@ -635,15 +647,6 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     const complete = (id, cookie = secondSession) =>
       request(`/api/v1/items/${id}/files/complete`, { cookie, method: "POST" });
     const state = async () => (await request("/api/v1/me", { cookie: secondSession }).then((response) => response.json())).trial;
-    const runWorker = async (name) => {
-      const worker = fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
-      const child = spawn(process.execPath, ["--conditions=react-server", worker, "--once"], {
-        env: { ...process.env, ...storageEnv, DATABASE_URL: databaseUrl, NODE_ENV: "development" },
-        stdio: "ignore",
-        windowsHide: true,
-      });
-      return (await once(child, "exit"))[0];
-    };
     const runCleanup = () => runWorker("upload-worker");
 
     const createdNote = await request(itemsPath, { cookie: secondSession, payload: {
@@ -822,6 +825,92 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     const cleared = await state();
     assert.equal(cleared.confirmedBytes, 0);
     assert.equal(cleared.endReason, "storage");
+  });
+
+  await t.test("account deletion revokes every session and resumes private cleanup after storage fails", async () => {
+    const email = `disposable-${randomUUID()}@example.test`;
+    const { subject, owner_id: ownerId } = await register(email);
+    assert.equal((await request((await emailMessage(email, "Verify your LifeInbox email")).link)).status, 302);
+    const cookie = await signIn(email);
+    const anotherSession = await signIn(email);
+    const ownerKey = [ownerId];
+    const deletion = (payload, options = {}) => request("/api/v1/me", { method: "DELETE", cookie, payload, ...options });
+    const confirmed = { confirmation: "DELETE", password };
+    const note = await request(itemsPath, { cookie, payload: {
+      kind: "note", title: "Disposable note", noteText: "Test data.", tags: ["Disposable tag"],
+    } });
+    assert.equal(note.status, 201);
+    const upload = async (filename) => {
+      const response = await request("/api/v1/uploads", { cookie, payload: { filename, sizeBytes: 4 } });
+      assert.equal(response.status, 201);
+      const { id } = await response.json();
+      assert.equal((await request(`/api/v1/uploads/${id}`, { method: "PUT", cookie, body: "test",
+        headers: { "Content-Type": "text/plain" } })).status, 204);
+      return id;
+    };
+    const original = await upload("disposable.txt");
+    assert.equal((await request(`/api/v1/items/${original}/files/complete`, { method: "POST", cookie })).status, 201);
+    const exportRequest = await request("/api/v1/exports", { method: "POST", cookie });
+    assert.equal(exportRequest.status, 202);
+    const { export: archive } = await exportRequest.json();
+    assert.equal(await runWorker("export-worker"), 0);
+    assert.equal((await request(`/api/v1/exports/${archive.id}/download`, { cookie })).status, 303);
+    const staged = await upload("in-flight.txt");
+    await db.query("UPDATE lifeinbox.upload_reservations SET state='writing', cleanup_after=now() + interval '15 minutes' WHERE owner_id=$1 AND id=$2",
+      [ownerId, staged]);
+    assert.equal(objects.size, 3);
+    assert.equal((await auth("/request-password-reset", {
+      payload: { email, redirectTo: `${base}/reset-password` }, headers: { "x-lifeinbox-test-ip": "192.0.2.37" },
+    })).status, 200);
+    await emailMessage(email, "Reset your LifeInbox password");
+
+    assert.equal((await deletion(confirmed, { cookie: undefined })).status, 401);
+    assert.equal((await deletion(confirmed, { headers: { Origin: "https://example.test" } })).status, 403);
+    assert.equal((await deletion({ ...confirmed, confirmation: "delete" })).status, 400);
+    const wrong = await deletion({ ...confirmed, password: "deliberately wrong" });
+    assert.equal(wrong.status, 400);
+    assert.equal((await wrong.json()).code, "INVALID_PASSWORD");
+    await db.query("UPDATE lifeinbox.account_deletion_limits SET attempts = 5 WHERE owner_id=$1", ownerKey);
+    assert.equal((await deletion(confirmed)).status, 429);
+    await db.query("UPDATE lifeinbox.account_deletion_limits SET window_start=now() - interval '16 minutes' WHERE owner_id=$1", ownerKey);
+    const accepted = await deletion(confirmed);
+    assert.equal(accepted.status, 202);
+    assert.ok(accepted.headers.getSetCookie().some((value) => value.includes("session_token=") && value.includes("Max-Age=0")));
+    assert.equal((await deletion(confirmed)).status, 401);
+    assert.equal((await request("/api/v1/me", { cookie: anotherSession })).status, 401);
+    assert.equal((await request(`/api/v1/files/${original}/download`, { cookie: anotherSession })).status, 401);
+    assert.ok(!(await auth("/sign-in/email", { payload: { email, password } })).ok);
+    assert.equal((await db.query('SELECT 1 FROM auth."session" WHERE "userId"=$1', [subject])).rowCount, 0);
+    await assert.rejects(db.query(
+      `INSERT INTO auth."session" (id, token, "expiresAt", "updatedAt", "userId")
+       VALUES ($1,$2,now()+interval '1 hour',now(),$3)`, [randomUUID(), randomUUID(), subject],
+    ), { code: "23514" });
+
+    failDelete = true;
+    try { assert.equal(await runWorker("deletion-worker"), 1); }
+    finally { failDelete = false; }
+    const { rows: [paused] } = await db.query("SELECT status, failures FROM lifeinbox.account_deletions WHERE owner_id=$1", ownerKey);
+    assert.deepEqual(paused, { status: "queued", failures: 1 });
+    assert.equal((await db.query('SELECT 1 FROM auth."user" WHERE id=$1', [subject])).rowCount, 1);
+    assert.equal(objects.size, 3);
+    await db.query("UPDATE lifeinbox.account_deletions SET available_at=now() WHERE owner_id=$1", ownerKey);
+    for (let n = 0; n < 3; n += 1) assert.equal(await runWorker("deletion-worker"), 0);
+    assert.equal(objects.size, 1, "An in-flight object must remain tracked during its write window");
+    assert.equal((await db.query("SELECT 1 FROM lifeinbox.account_deletion_objects WHERE owner_id=$1", ownerKey)).rowCount, 1);
+    await db.query("UPDATE lifeinbox.account_deletion_objects SET remove_after=now() WHERE owner_id=$1", ownerKey);
+    await db.query("UPDATE lifeinbox.account_deletions SET available_at=now() WHERE owner_id=$1", ownerKey);
+    assert.equal(await runWorker("deletion-worker"), 0);
+    assert.equal(await runWorker("deletion-worker"), 0);
+    assert.equal(objects.size, 0);
+    for (const table of ["account_deletions", "account_deletion_objects", "items", "tags", "account_exports", "owner_identities", "upload_reservations", "owner_trials"]) {
+      assert.equal((await db.query(`SELECT 1 FROM lifeinbox.${table} WHERE owner_id=$1`, ownerKey)).rowCount, 0);
+    }
+    assert.equal((await db.query("SELECT 1 FROM lifeinbox.owners WHERE id=$1", ownerKey)).rowCount, 0);
+    assert.equal((await db.query('SELECT 1 FROM auth."user" WHERE id=$1', [subject])).rowCount, 0);
+    assert.equal((await db.query('SELECT 1 FROM auth."account" WHERE "userId"=$1', [subject])).rowCount, 0);
+    assert.equal((await db.query("SELECT 1 FROM auth.verification WHERE value=$1 OR identifier=$2",
+      [subject, `email-verification-otp-${email}`])).rowCount, 0);
+    assert.equal((await request("/api/v1/me", { cookie: secondSession })).status, 200);
   });
 
   await t.test("missing and inactive owners fail closed", async () => {

@@ -29,6 +29,7 @@
     "worker:embeddings": "npm run worker:embeddings --workspace=@lifeinbox/web --",
     "worker:metadata": "npm run worker:metadata --workspace=@lifeinbox/web --",
     "worker:exports": "npm run worker:exports --workspace=@lifeinbox/web --",
+    "worker:deletions": "npm run worker:deletions --workspace=@lifeinbox/web --",
     "model:semantic": "npm run model:semantic --workspace=@lifeinbox/web --",
     "db:auth-schema": "npm run db:auth-schema --workspace=@lifeinbox/web --"
   },

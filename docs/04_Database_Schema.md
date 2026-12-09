@@ -18,7 +18,7 @@ The following names and fields describe the intended relationships. Final table 
 | `account_exports`, `export_objects` | Owner-scoped export status, lease, retries, snapshot time and expiry. Each attempt records its private object key before upload so cleanup can recover after a crash. |
 | Trial and entitlement records | Owner, start time, configured duration, expiration, applicable byte allowance, status and end timestamp/reason. Keep trial state authoritative for MVP. |
 | `subscription_plans`, `user_subscriptions` or equivalent | Future-compatible plan and owner entitlement references, byte allowances, configurable pricing, subscription status and effective dates. Payment-provider identifiers are added only when billing is designed. |
-| Account deletion state | Owner-bound lifecycle state and resumable cleanup progress. Retain only the minimum references needed for completion and authorized retention. |
+| `account_deletions`, `account_deletion_objects`, `account_deletion_limits` | Owner-scoped cleanup leases, private object references with safe removal times, and password verification attempt limits. Cleanup deletes these rows with the owner after removal succeeds. |
 | `item_chunks`, `embeddings` | MVP semantic search. Owner-scoped chunks track source order and revision. Embeddings store provider, model/version, dimensions and pgvector values. |
 
 Item types are `note`, `url`, `image`, `pdf` and `document`. Screenshots use the image type. The supported document formats are open.
