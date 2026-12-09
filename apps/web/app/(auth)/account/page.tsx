@@ -5,6 +5,8 @@ import { requireOwner } from "../../../server/require-owner";
 import { getAccount } from "../../../server/services/account";
 import { getSemanticStatus } from "../../../server/services/semantic-search";
 import { getAiMetadataSettings } from "../../../server/services/ai-metadata";
+import { getLatestExport } from "../../../server/services/exports";
+import { AccountExportSection } from "./account-export";
 import { AiMetadataSetting } from "./ai-metadata-setting";
 import { SemanticSetting } from "./semantic-setting";
 import { SignOutButton } from "./sign-out-button";
@@ -20,10 +22,11 @@ function formatBytes(bytes: number) {
 export default async function AccountPage() {
   const owner = await requireOwner(await headers()).catch(() => null);
   if (owner?.status === 401) redirect("/sign-in");
-  const [account, semantic, ai] = owner?.status === 200 ? await Promise.all([
+  const [account, semantic, ai, latestExport] = owner?.status === 200 ? await Promise.all([
     getAccount(owner.ownerId).catch(() => null), getSemanticStatus(owner.ownerId).catch(() => null),
     getAiMetadataSettings(owner.ownerId).catch(() => null),
-  ]) : [null, null, null];
+    getLatestExport(owner.ownerId).catch(() => undefined),
+  ]) : [null, null, null, undefined];
   const trial = account?.trial;
 
   return (
@@ -69,6 +72,7 @@ export default async function AccountPage() {
       {account && semantic && <SemanticSetting status={semantic} />}
       {account && <AiMetadataSetting enabled={ai?.externalAiEnabled ?? false}
         provider={ai?.aiMetadataProvider ?? null} consentProvider={ai?.aiMetadataConsentProvider ?? null} />}
+      {account && <AccountExportSection initial={latestExport} />}
       {account && (
         <nav aria-label="Workspace" className="mt-6 flex flex-wrap gap-4 font-medium text-accent underline underline-offset-4">
           <Link href="/notes">Open notes</Link>

@@ -15,7 +15,7 @@ The following names and fields describe the intended relationships. Final table 
 | `tags`, `item_tags` | Owner-scoped tags and item/tag associations. Both sides of an association belong to the same owner. |
 | `processing_jobs` | Owner, job type, target, status, attempt count, error code, scheduling and lease data, and an idempotency or source revision reference where applicable. |
 | `storage_usage` and upload reservations | Per-user confirmed and reserved bytes, configurable allowance or entitlement reference, and reservations linked to their owner and pending object. Track reservation state and expiry. |
-| Export records or export job metadata | Owner, state, private archive object key, expiry and error code. A completed export may be linked to a job. |
+| `account_exports`, `export_objects` | Owner-scoped export status, lease, retries, snapshot time and expiry. Each attempt records its private object key before upload so cleanup can recover after a crash. |
 | Trial and entitlement records | Owner, start time, configured duration, expiration, applicable byte allowance, status and end timestamp/reason. Keep trial state authoritative for MVP. |
 | `subscription_plans`, `user_subscriptions` or equivalent | Future-compatible plan and owner entitlement references, byte allowances, configurable pricing, subscription status and effective dates. Payment-provider identifiers are added only when billing is designed. |
 | Account deletion state | Owner-bound lifecycle state and resumable cleanup progress. Retain only the minimum references needed for completion and authorized retention. |

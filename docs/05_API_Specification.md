@@ -53,7 +53,7 @@ The review response includes `{ item, enabled, available, canEdit, sourceReady, 
 | POST | `/api/v1/items/:id/files/complete` | Recheck the reservation and trial. Create the item, charge confirmed bytes and enqueue processing in one transaction. Return 201 with `{ item }`, or 200 for an already finalized upload. |
 | GET | `/api/v1/items/:id/files` | Return owner-authorized metadata as `{ files }` once the upload is finalized. |
 | DELETE | `/api/v1/items/:id/files` | Remove the file from access and return 202. The cleanup worker releases charged bytes after removing the object. |
-| GET | `/api/v1/files/:id/download` | Phase 11. Recheck ownership and availability, then issue a short-lived signed download or redirect. |
+| GET | `/api/v1/files/:id/download` | Return a 303 redirect to a short-lived signed download for a finalized original owned by the caller. |
 
 The controlled upload uses the authenticated app origin for all writes. File metadata responses omit storage keys. Insufficient headroom returns `409 UPLOAD_CAPACITY_EXCEEDED`, while trial expiry returns `403 TRIAL_ENDED`.
 
@@ -70,7 +70,7 @@ Distinguish an upload that would exceed remaining capacity from a trial that has
 
 Keyword search accepts `q` (up to 120 characters), `kind` (`note`, `url`, `image`, `pdf`, or `document`), `tag` (exact and case-sensitive), `from` and `to` (`YYYY-MM-DD`, inclusive UTC dates), and a one-based `page` from 1 to 100. With keywords, all normalized words must match across the title, tags, approved summary, note body, URL, filename, or current successful extraction. Filters can be used without keywords. A request with neither keywords nor filters returns an empty page. Invalid or repeated parameters return `400 INVALID_SEARCH`.
 
-The response is `{ items, page, hasMore }`, with up to 20 results ordered by relevance and then by saved time and ID. Each result includes `id`, `kind`, `title`, `createdAt`, `tags`, nullable `filename` and `originalUrl`, and a plain-text `snippet` of up to 360 characters. Responses use `Cache-Control: no-store`. Users can open the saved item or original URL. Private downloads are scheduled for Phase 11. Hybrid ranking follows after evaluating both retrieval modes.
+The response is `{ items, page, hasMore }`, with up to 20 results ordered by relevance and then by saved time and ID. Each result includes `id`, `kind`, `title`, `createdAt`, `tags`, nullable `filename` and `originalUrl`, and a plain-text `snippet` of up to 360 characters. Responses use `Cache-Control: no-store`. Users can open the saved item or original URL and download their original files. Hybrid ranking follows after evaluating both retrieval modes.
 
 Semantic search accepts the same parameters as a JSON object with a required `q`. Results use the keyword response shape with a snippet from the closest chunk per item. Owners opt in via `PATCH /api/v1/me/settings` with `{ "semanticSearchEnabled": true }`. Setting the flag to `false` deletes the semantic index. The route returns `403 SEMANTIC_DISABLED` when opt-in is off and `503 SEMANTIC_UNAVAILABLE` when local inference is unavailable.
 
@@ -78,11 +78,14 @@ Semantic search accepts the same parameters as a JSON object with a required `q`
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/v1/exports` | Request a complete LifeInbox data export. Queue large exports using PostgreSQL jobs. |
+| GET | `/api/v1/exports` | Return the owner's latest export as `{ export }`, or `{ export: null }`. |
+| POST | `/api/v1/exports` | Queue a complete account export and return 202 with `{ export }`. Reuse a pending or still-downloadable export and return 200 if ready. |
 | GET | `/api/v1/exports/:id` | Return the owner's export state, availability and expiry. |
-| GET | `/api/v1/exports/:id/download` | Recheck ownership, readiness and expiry, then issue a short-lived private download link. |
+| GET | `/api/v1/exports/:id/download` | Return a 303 redirect to a private download link valid for at most 60 seconds. Return 409 when the export is pending or failed and 410 after expiry. |
 
-The export includes saved item content and metadata, original files, tags and assignments, and user-facing settings. Preserve item-to-file and tag relationships using stable IDs and manifest paths. One possible layout uses `metadata/items.json`, `tags.json`, `user-settings.json`, `notes/`, `images/`, `documents/` and `README.txt`. Exclude auth credentials, password hashes, session tokens, secrets and signed URLs. The precise archive schema, consistency rules for concurrent edits and retention window remain open.
+Status responses use `{ export: { id, status, createdAt, snapshotAt, expiresAt, errorCode } }`. Status is `queued`, `running`, `ready`, `failed`, or `expired`. Requests for another owner's ID return 404. Up to three new export requests per rolling 24 hours are allowed. Exports remain available after trial expiry.
+
+ZIP format version 1 contains `metadata/items.json`, `metadata/tags.json`, `metadata/account.json`, `originals/<item-id>/<filename>`, and `README.txt`. Items include tag IDs and original file paths, plus saved content and approved metadata. Auth credentials, password hashes, session tokens, object keys and signed URLs are excluded. The worker uses a consistent database snapshot per attempt, retries if an original in that snapshot cannot be read, and makes completed archives available for 24 hours.
 
 ## 7. Account Deletion
 

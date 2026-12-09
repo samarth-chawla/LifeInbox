@@ -102,6 +102,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                           {!!item.tags.length && <p className="wrap-break-word text-sm text-muted">{item.tags.join(", ")}</p>}
                           <p className="wrap-break-word text-sm">{item.snippet}</p>
                           {original && <a className="w-fit text-sm text-accent underline" href={original.href} target="_blank" rel="noreferrer">Open original link</a>}
+                          {item.filename && <a className="w-fit text-sm text-accent underline" href={`/api/v1/files/${item.id}/download`}>Download original</a>}
                         </li>
                       );
                     })}

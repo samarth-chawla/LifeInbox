@@ -35,6 +35,7 @@ Open [LifeInbox locally](http://localhost:3000). The shell runs without service 
 | `npm run model:semantic` | Download the pinned embedding model into the local cache. |
 | `npm run worker:embeddings` | Index eligible content for owners who enabled semantic search. |
 | `npm run worker:metadata` | Generate drafts for owners who opted into AI suggestions and requested one. |
+| `npm run worker:exports` | Build account ZIPs and remove expired export objects. |
 | `npm ls --workspaces --depth=0` | Inspect the workspace packages and their direct dependencies. |
 
 Each root application script delegates to `@lifeinbox/web`. To run a command directly, use `npm run <script> --workspace=@lifeinbox/web`.
@@ -117,7 +118,7 @@ Transient failures receive up to three attempts per run, and eligible failed job
 
 PNG, JPEG, WebP, PDF and UTF-8 text are supported. Each file has a 4 MiB default limit. Set `UPLOAD_MAX_BYTES` to change it, up to 20 MiB and within the request size supported by the host. Uploads pass through the app server, so the bucket needs no browser CORS configuration.
 
-Reservations expire after 15 minutes. The worker clears expired reservations and processes deletions. Quota remains charged until the worker confirms that the object is absent. Use `npm run worker:uploads -- --once` to process at most one cleanup entry. Original downloads are scheduled for Phase 11.
+Reservations expire after 15 minutes. The worker clears expired reservations and processes deletions. Quota remains charged until the worker confirms that the object is absent. Use `npm run worker:uploads -- --once` to process at most one cleanup entry. Saved originals can be downloaded from **Files** or **Search**.
 
 ## File extraction
 
@@ -147,6 +148,14 @@ Open **Account** and turn on **Semantic search**. When indexing finishes, open *
 The Vercel AI SDK sends requests directly to the selected provider using its API key. Each request sends the item's title and up to 6,000 characters of text. There is a limit of ten new requests per owner per UTC day. Turning off AI suggestions removes pending jobs and unapproved drafts. Saved metadata remains available. [Groq data controls](https://console.groq.com/docs/your-data) · [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
 
 To switch between Groq and OpenAI, stop the worker, change both environment variables, and restart the app and worker. Users must approve the newly selected provider in **Account** before requesting another suggestion. Approved metadata stays on the item. The worker never falls back to a different provider.
+
+## Private downloads and account export
+
+Run `npm run db:migrate` to apply migration 011, then restart the app. Choose **Download** in **Files** or **Download original** in **Search**. LifeInbox checks ownership and signs a private link valid for up to 60 seconds.
+
+Run `npm run worker:exports` in a separate terminal. From **Account**, choose **Export my data**. With the worker running, the export progresses from queued to ready and shows **Download export ZIP**. It includes item content and approved metadata, current extracted text, tag relationships, original files, and settings. It uses the same private R2 or S3 bucket. Archives do not use the trial’s original-upload allowance, and downloads and exports remain available after trial expiry.
+
+Exports contain a consistent database snapshot taken when the worker starts an attempt. Original files are immutable. If a file in the snapshot disappears before it can be copied, the worker retries with a fresh snapshot. The ZIP is available for 24 hours after completion. The worker removes expired archives and cleans up failed attempts. An account can have one pending or downloadable export and request at most three new exports per rolling 24 hours. `npm run worker:exports -- --once` checks for one cleanup and one queued job.
 
 ## PostgreSQL integration tests
 

@@ -193,7 +193,8 @@ export function FileWorkspace({ files, selected, canUpload, maxBytes }: {
                     </details>
                   )}
                 </div>
-                <div className="flex gap-3 text-sm">
+                <div className="flex flex-wrap gap-3 text-sm">
+                  <a href={`/api/v1/files/${file.id}/download`} className="text-accent underline">Download</a>
                   <Link href={`/items/${file.id}/metadata`} className="text-accent underline">Metadata</Link>
                   {confirmDelete === file.id ? (
                     <>

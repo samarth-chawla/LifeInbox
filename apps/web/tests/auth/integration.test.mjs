@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import AdmZip from "adm-zip";
 import { Pool } from "pg";
 import { SMTPServer } from "smtp-server";
 
@@ -79,9 +80,14 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
   const objects = new Map();
   let failDelete = false;
   let failRead = false;
+  let beforeRead;
   const storage = createHttpServer(async (request, response) => {
-    const key = request.url?.split("?")[0];
-    if (!request.headers.authorization || !key?.startsWith("/private-test/originals/")) {
+    const url = new URL(request.url, "http://storage.test");
+    const key = url.pathname;
+    const original = key.startsWith("/private-test/originals/");
+    const archive = key.startsWith("/private-test/exports/");
+    const signed = request.method === "GET" && url.searchParams.has("X-Amz-Signature");
+    if ((!request.headers.authorization && !signed) || (!original && !archive)) {
       response.writeHead(403).end();
       return;
     }
@@ -89,8 +95,8 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const bytes = Buffer.concat(chunks);
-      if (request.headers["if-none-match"] !== "*" ||
-          request.headers["content-md5"] !== createHash("md5").update(bytes).digest("base64")) {
+      if (original && (request.headers["if-none-match"] !== "*" ||
+          request.headers["content-md5"] !== createHash("md5").update(bytes).digest("base64"))) {
         response.writeHead(400).end();
       } else if (objects.has(key)) {
         response.writeHead(412).end();
@@ -106,6 +112,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       }
     } else if (request.method === "GET") {
       const bytes = objects.get(key);
+      if (original) await beforeRead?.();
       if (failRead) response.writeHead(503).end();
       else if (bytes) response.writeHead(200, { "Content-Length": bytes.length }).end(bytes);
       else response.writeHead(404).end();
@@ -619,7 +626,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal((await request(notePath, { cookie: firstSession })).status, 404);
   });
 
-  await t.test("private uploads reserve quota, validate bytes, finalize once and reconcile deletion", async () => {
+  await t.test("private uploads reserve quota, validate bytes, finalize once and reconcile deletion", async (uploadTest) => {
     const data = Buffer.from("x".repeat(100));
     const upload = (sizeBytes, filename = "private.txt", mime = "text/plain") =>
       request("/api/v1/uploads", { cookie: secondSession, payload: { filename, mime, sizeBytes } });
@@ -638,6 +645,16 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
       return (await once(child, "exit"))[0];
     };
     const runCleanup = () => runWorker("upload-worker");
+
+    const createdNote = await request(itemsPath, { cookie: secondSession, payload: {
+      kind: "note", title: "Snapshot title", noteText: "Export this note.", tags: ["Archive"],
+    } });
+    assert.equal(createdNote.status, 201);
+    const { item: exportNote } = await createdNote.json();
+    await db.query("UPDATE lifeinbox.items SET summary=$3 WHERE owner_id=$1 AND id=$2",
+      [secondOwner.owner_id, exportNote.id, "Reviewed summary"]);
+    await db.query("INSERT INTO lifeinbox.items (owner_id, kind, title, note_text) VALUES ($1, 'note', 'Private first-owner item', 'Other owner body')",
+      [firstOwner.owner_id]);
 
     assert.equal((await request("/files", { cookie: secondSession })).status, 200);
     assert.equal((await upload(101)).status, 413);
@@ -674,6 +691,16 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal(atCap.confirmedBytes, 100);
     assert.equal(atCap.reservedBytes, 0);
     assert.equal(atCap.endReason, "storage");
+    const download = `/api/v1/files/${id}/download`;
+    assert.equal((await request(download)).status, 401);
+    assert.equal((await request(download, { cookie: firstSession })).status, 404);
+    const original = await request(download, { cookie: secondSession });
+    assert.equal(original.status, 303);
+    assert.equal(original.headers.get("cache-control"), "no-store");
+    const originalUrl = new URL(original.headers.get("location"));
+    assert.equal(originalUrl.searchParams.get("X-Amz-Expires"), "60");
+    assert.match(originalUrl.searchParams.get("response-content-disposition"), /attachment; filename="private\.txt"/);
+    assert.deepEqual(Buffer.from(await (await fetch(originalUrl)).arrayBuffer()), data);
     assert.equal((await upload(1)).status, 403);
     assert.equal((await write(id, Buffer.from("y".repeat(100)))).status, 204);
     assert.deepEqual([...objects.values()], [data]);
@@ -715,9 +742,75 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: 120
     assert.equal(otherFilePage.status, 404);
     assert.equal((await state()).confirmedBytes, data.length);
 
+    await uploadTest.test("the owner can export after trial expiry, retry storage failures, and download a consistent snapshot", async () => {
+      const exportsPath = "/api/v1/exports";
+      const create = () => request(exportsPath, { method: "POST", cookie: secondSession });
+      assert.equal((await request(exportsPath, { method: "POST" })).status, 401);
+      assert.equal((await request(exportsPath, { method: "POST", cookie: secondSession, headers: { Origin: "https://example.test" } })).status, 403);
+      const queued = await Promise.all([create(), create()]);
+      assert.deepEqual(queued.map((response) => response.status), [202, 202]);
+      const requests = await Promise.all(queued.map((response) => response.json()));
+      const exportId = requests[0].export.id;
+      assert.equal(requests[1].export.id, exportId);
+      const statusPath = `${exportsPath}/${exportId}`;
+      const exportStatus = () => request(statusPath, { cookie: secondSession }).then((response) => response.json()).then((result) => result.export);
+      const downloadPath = `${statusPath}/download`;
+      assert.equal((await request(statusPath, { cookie: firstSession })).status, 404);
+      assert.equal((await request(downloadPath, { cookie: firstSession })).status, 404);
+      assert.equal((await request(downloadPath, { cookie: secondSession })).status, 409);
+      failRead = true;
+      try { assert.equal(await runWorker("export-worker"), 0); }
+      finally { failRead = false; }
+      assert.equal((await exportStatus()).status, "queued");
+      const scopedId = [secondOwner.owner_id, exportId];
+      await db.query("UPDATE lifeinbox.account_exports SET available_at=clock_timestamp() WHERE owner_id=$1 AND id=$2", scopedId);
+      beforeRead = async () => {
+        await db.query("UPDATE lifeinbox.items SET title='Later edit' WHERE owner_id=$1 AND id=$2", [secondOwner.owner_id, exportNote.id]);
+      };
+      try { assert.equal(await runWorker("export-worker"), 0); }
+      finally { beforeRead = undefined; }
+      const ready = await exportStatus();
+      assert.equal(ready.status, "ready");
+      assert.ok(ready.snapshotAt && ready.expiresAt && !("objectKey" in ready));
+      assert.equal((await create()).status, 200);
+      assert.equal((await request(downloadPath, { cookie: firstSession })).status, 404);
+      const exportDownload = await request(downloadPath, { cookie: secondSession });
+      assert.equal(exportDownload.status, 303);
+      const zipResponse = await fetch(exportDownload.headers.get("location"));
+      assert.equal(zipResponse.status, 200);
+      const zip = new AdmZip(Buffer.from(await zipResponse.arrayBuffer()));
+      const items = JSON.parse(zip.readAsText("metadata/items.json"));
+      const tags = JSON.parse(zip.readAsText("metadata/tags.json"));
+      const account = JSON.parse(zip.readAsText("metadata/account.json"));
+      const note = items.find((item) => item.id === exportNote.id);
+      assert.equal(note.title, "Snapshot title");
+      assert.equal(note.noteText, "Export this note.");
+      assert.equal(note.summary, "Reviewed summary");
+      assert.equal(tags.find((tag) => tag.id === note.tagIds[0]).name, "Archive");
+      assert.ok(!items.some((item) => item.title === "Private first-owner item"));
+      assert.deepEqual(Object.keys(account).sort(), ["formatVersion", "settings", "snapshotAt"]);
+      const file = items.find((item) => item.id === id);
+      assert.match(file.originalFile.path, /\/private\.txt$/);
+      assert.deepEqual(zip.readFile(file.originalFile.path), data);
+      assert.ok(!JSON.stringify(items).includes("objectKey"));
+
+      await db.query("UPDATE lifeinbox.account_exports SET expires_at=clock_timestamp() - interval '1 second' WHERE owner_id=$1 AND id=$2", scopedId);
+      await db.query("UPDATE lifeinbox.export_objects SET cleanup_after=clock_timestamp() WHERE owner_id=$1 AND export_id=$2", scopedId);
+      assert.equal((await exportStatus()).status, "expired");
+      assert.equal((await request(downloadPath, { cookie: secondSession })).status, 410);
+      failDelete = true;
+      try { assert.equal(await runWorker("export-worker"), 1); }
+      finally { failDelete = false; }
+      await db.query("UPDATE lifeinbox.export_objects SET cleanup_after=clock_timestamp() WHERE owner_id=$1 AND export_id=$2", scopedId);
+      for (let attempt = 0; attempt < 2; attempt += 1) assert.equal(await runWorker("export-worker"), 0);
+      assert.equal((await db.query("SELECT 1 FROM lifeinbox.export_objects WHERE owner_id=$1 AND export_id=$2", scopedId)).rowCount, 0);
+      assert.deepEqual([...objects.values()], [data]);
+    });
+
     assert.equal((await request(path, { method: "DELETE", cookie: firstSession })).status, 404);
     assert.equal((await request(path, { method: "DELETE", cookie: secondSession })).status, 202);
     assert.equal((await request(path, { cookie: secondSession })).status, 404);
+    assert.equal((await request(download, { cookie: secondSession })).status, 404);
     failDelete = true;
     assert.equal(await runCleanup(), 1);
     assert.equal((await state()).confirmedBytes, 100);

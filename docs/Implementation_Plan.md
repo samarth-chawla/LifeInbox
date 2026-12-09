@@ -116,13 +116,15 @@ Migration `008_semantic_search.sql` adds pgvector, account opt-in, leased embedd
 
 Migration `009_ai_metadata.sql` adds recorded opt-in, leased owner-scoped suggestion jobs, and approved item summaries. Migration 010 records consent for a specific provider. The worker uses the Vercel AI SDK with direct Groq or OpenAI adapters. It rechecks provider permission before sending a title and a bounded text excerpt from an explicit request. Owners can edit and apply drafts while preserving existing tags. Source changes invalidate stale drafts, and revocation clears pending work and unapproved drafts. Keyword search includes approved summaries. [AI metadata setup](../README.md#optional-ai-metadata)
 
-## Phase 11 — Individual downloads and complete account export
+## Phase 11 — Individual downloads and complete account export (IMPLEMENTED)
 
 - **Objective and prerequisites.** Return individual originals and export complete account data with preserved relationships. Requires private storage, jobs and agreed export consistency and retention rules.
 - **Likely files and database.** Download and export services, archive/manifest builder, export status UI and tests. Add export records for owner, state, object key, expiry and safe failure state.
 - **Dependencies and routes.** Reuse the S3 client and evaluate a streaming archive library. Implement `GET /api/v1/files/:id/download`, `POST /api/v1/exports`, `GET /api/v1/exports/:id` and its `/download` subroute.
 - **Security and tests.** Authorize before collecting data and before signing each link. Queue large exports, use private temporary archives, sanitize archive paths and exclude passwords, tokens and secrets. Test relationship fidelity, concurrent edits under the chosen policy, other-owner requests, retries, expired links and cleanup.
 - **Acceptance and deferrals.** Individual download returns the authorized original. A complete export includes saved items, original files, tags, metadata and settings with stable references and no credentials. Defer external transfer integrations and any public links.
+
+Migration `011_account_exports.sql` adds owner-scoped export jobs and durable cleanup for each archive attempt. The export worker assembles a ZIP from a consistent database snapshot and immutable originals, and retries with a new snapshot if a file disappears before it can be read. Private download links last up to 60 seconds. A completed archive is available for 24 hours, and exports and individual downloads remain available after trial expiry. [Download and export setup](../README.md#private-downloads-and-account-export)
 
 ## Phase 12 — Account deletion and cleanup
 
@@ -189,4 +191,4 @@ Select hosting after measuring representative upload sizes, queue depth, OCR and
 
 ## Current handoff
 
-Phase 10 is implemented and ready for review. Phase 11 adds authorized individual downloads and complete account exports.
+Phase 11 is implemented and ready for review. Phase 12 adds authenticated account deletion and retryable cleanup.

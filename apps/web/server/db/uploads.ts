@@ -69,3 +69,12 @@ export async function listSavedFiles(db: DatabaseQuery, ownerId: string, limit: 
   );
   return rows.map(serializeFile);
 }
+
+export async function readOriginalDownload(db: DatabaseQuery, ownerId: string, id: string) {
+  const { rows: [row] } = await db.query<{ objectKey: string; filename: string }>(
+    `SELECT r.object_key AS "objectKey", r.filename
+     FROM lifeinbox.files f JOIN lifeinbox.upload_reservations r ON r.owner_id = f.owner_id AND r.id = f.item_id
+     WHERE f.owner_id = $1 AND f.item_id = $2 AND r.state = 'complete'`, [ownerId, id],
+  );
+  return row ?? null;
+}

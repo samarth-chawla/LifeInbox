@@ -2,8 +2,11 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { addAbortSignal, Readable } from "node:stream";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { Upload } from "@aws-sdk/lib-storage";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { maxSupportedUploadBytes } from "../../lib/uploads.ts";
 import { ServerConfigError } from "../env.ts";
+import { downloadDisposition } from "./download-name.ts";
 
 export class StoredFileMismatch extends Error {}
 
@@ -59,6 +62,32 @@ export function createUploadStorage() {
         ContentMD5: createHash("md5").update(bytes).digest("base64"),
         IfNoneMatch: "*",
       }), { abortSignal: AbortSignal.timeout(30_000) });
+    },
+    signedDownload(key: string, filename: string, seconds: number) {
+      return getSignedUrl(client, new GetObjectCommand({
+        Bucket: S3_BUCKET,
+        Key: key,
+        ResponseContentDisposition: downloadDisposition(filename),
+        ResponseContentType: "application/octet-stream",
+        ResponseCacheControl: "private, no-store",
+      }), { expiresIn: seconds });
+    },
+    async putArchive(key: string, body: Readable, signal: AbortSignal) {
+      signal.throwIfAborted();
+      const abortController = new AbortController();
+      const abort = () => abortController.abort(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        await new Upload({
+          client, abortController, queueSize: 1, partSize: 8 * 1024 * 1024,
+          params: {
+            Bucket: S3_BUCKET, Key: key, Body: body, ContentType: "application/zip",
+            ContentDisposition: downloadDisposition("lifeinbox-export.zip"), CacheControl: "private, no-store",
+          },
+        }).done();
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
     },
     async remove(key: string) {
       await client.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(15_000) });
