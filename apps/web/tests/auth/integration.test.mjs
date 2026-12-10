@@ -274,7 +274,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: tes
     assert.equal(response.status, 403);
   });
 
-  await t.test("auth pages render and the protected account page redirects", async () => {
+  await t.test("auth pages render and protected pages redirect signed-out users", async () => {
     const signInPage = await request("/sign-in");
     assert.equal(signInPage.status, 200);
     assert.match(await signInPage.text(), /<form[^>]*method="post"/i);
@@ -296,9 +296,11 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: tes
     const reset = await request("/reset-password");
     assert.equal(reset.headers.get("referrer-policy"), "no-referrer");
     assert.equal(reset.headers.get("cache-control"), "no-store");
-    const account = await request("/account");
-    assert.equal(account.status, 307);
-    assert.equal(new URL(account.headers.get("location"), base).pathname, "/sign-in");
+    for (const path of ["/account", "/dashboard"]) {
+      const page = await request(path);
+      assert.equal(page.status, 307, path);
+      assert.equal(new URL(page.headers.get("location"), base).pathname, "/sign-in");
+    }
   });
 
   const firstOwner = await register(first);
@@ -970,14 +972,17 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: tes
   });
 
   await t.test("recovery requests use the PostgreSQL-backed rate limit", async () => {
-    for (let attempt = 0; attempt < 4; attempt++) {
+    const headers = { "x-lifeinbox-test-ip": `10.${randomBytes(3).join(".")}` };
+    for (let attempt = 0; attempt < 5; attempt++) {
       const response = await auth("/request-password-reset", {
         payload: { email: `unknown-${randomUUID()}@example.test`, redirectTo: "/reset-password" },
+        headers,
       });
       assert.equal(response.status, 200);
     }
     const limited = await auth("/request-password-reset", {
       payload: { email: `limited-${randomUUID()}@example.test`, redirectTo: "/reset-password" },
+      headers,
     });
     assert.equal(limited.status, 429);
   });

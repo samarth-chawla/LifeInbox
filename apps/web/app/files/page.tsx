@@ -1,3 +1,4 @@
+import { WorkspaceHeader } from "../workspace-header";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -25,17 +26,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
 
   return (
     <main className="min-h-dvh bg-panel/70">
-      <header className="border-b border-line bg-paper">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Link href="/" className="font-semibold">LifeInbox</Link>
-          <nav aria-label="Workspace" className="flex flex-wrap gap-5 text-sm font-medium text-accent">
-            <Link href="/notes" className="hover:underline">Notes</Link>
-            <Link href="/links" className="hover:underline">Saved links</Link>
-            <Link href="/search" className="hover:underline">Search</Link>
-            <Link href="/account" className="hover:underline">Account</Link>
-          </nav>
-        </div>
-      </header>
+      <WorkspaceHeader current="/files" />
       <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-11">
         <h1 className="mb-6 font-serif text-5xl tracking-tight sm:text-6xl">Files</h1>
         {fileId && <Link href="/files" className="mb-4 inline-block text-sm text-accent underline">All files</Link>}

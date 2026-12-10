@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AuthForm } from "../auth-form";
+import { AuthFrame } from "../auth-frame";
 
 export default async function ResetPasswordPage({
   searchParams,
@@ -9,13 +10,13 @@ export default async function ResetPasswordPage({
   const { token, error } = await searchParams;
   if (error || typeof token !== "string" || !token) {
     return (
-      <>
+      <AuthFrame>
         <h1 className="font-serif text-4xl tracking-tight">Reset link unavailable</h1>
         <Link href="/forgot-password" className="mt-4 inline-block text-accent underline">
           Request a new reset link
         </Link>
-      </>
+      </AuthFrame>
     );
   }
-  return <AuthForm mode="reset" token={token} />;
+  return <AuthFrame><AuthForm mode="reset" token={token} /></AuthFrame>;
 }

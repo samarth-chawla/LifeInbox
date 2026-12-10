@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { AuthForm } from "../auth-form";
+import { AuthFrame } from "../auth-frame";
 
 const screens = [
   { screen: "sign-in", mode: "signIn" },
@@ -19,5 +20,5 @@ export default async function AuthScreen({ params }: { params: Promise<{ screen:
   const match = screens.find((entry) => entry.screen === screen);
   if (!match) notFound();
 
-  return <AuthForm mode={match.mode} />;
+  return <AuthFrame><AuthForm key={match.mode} mode={match.mode} /></AuthFrame>;
 }
