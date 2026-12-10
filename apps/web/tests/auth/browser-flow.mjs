@@ -43,6 +43,13 @@ export async function runBrowserAcceptance({ base, storageOrigin, emailMessage, 
     ]);
     assert.equal(verification.status(), 200, "Verification code submission");
     await page.waitForURL("**/sign-in", { waitUntil: "commit" });
+
+    await page.goto("/sign-up");
+    await page.getByLabel("Name", { exact: true }).fill("Repeat Signup Fixture");
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(`${password}different`);
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.waitForURL("**/sign-in", { waitUntil: "commit" });
     assert.equal(await page.getByRole("link", { name: "Forgot password?" }).getAttribute("href"), "/forgot-password");
     assert.equal(await page.getByRole("link", { name: "Create an account" }).getAttribute("href"), "/sign-up");
     await page.getByLabel("Email", { exact: true }).fill(email);

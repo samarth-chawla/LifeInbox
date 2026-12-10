@@ -92,8 +92,10 @@ export function AuthForm({ mode, token }: { mode: keyof typeof forms; token?: st
       }
 
       if (mode === "signUp") {
-        saveVerificationEmail(email);
-        router.replace("/verify-email");
+        const { next } = await response.json() as { next?: unknown };
+        if (next !== "/verify-email" && next !== "/sign-in") throw new Error("Missing signup destination");
+        saveVerificationEmail(next === "/verify-email" ? email : "");
+        router.replace(next);
       } else if (mode === "signIn" || mode === "reset" || verifyCode) {
         if (mode === "signIn" || verifyCode) saveVerificationEmail("");
         router.replace(mode === "signIn" ? "/dashboard" : "/sign-in");

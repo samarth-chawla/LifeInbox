@@ -1,5 +1,6 @@
 import { toNextJsHandler } from "better-auth/next-js";
 import { getAuth } from "../../../../server/auth";
+import { findActiveOwnerId } from "../../../../server/db/owners";
 import { getEnv, ServerConfigError } from "../../../../server/env";
 
 const verifyCodePath = "/email-otp/verify-email";
@@ -38,6 +39,14 @@ async function handle(request: Request) {
     // Preserve session cookies while keeping Better Auth's internal payloads server-side.
     headers.delete("content-length");
     headers.delete("content-encoding");
+    if (response.ok && path === "/sign-up/email") {
+      const { user } = await response.json() as { user?: { id?: unknown } };
+      if (typeof user?.id !== "string" || !user.id) throw new Error("Missing signup identity");
+      // Better Auth returns a synthetic user for repeat signups. Only a new identity has an owner mapping for this ID.
+      const ownerId = await findActiveOwnerId(user.id);
+      return Response.json({ ok: true, next: ownerId ? "/verify-email" : "/sign-in" }, { status: response.status, headers });
+    }
+
     const payload = response.ok
       ? path === "/get-session"
         ? { authenticated: Boolean(await response.json()) }

@@ -18,6 +18,8 @@ test("the LifeInbox home page serves the shell with baseline security headers", 
   assert.match(html, /<title>LifeInbox<\/title>/);
   assert.match(html, /<main\b/);
   assert.match(html, /<h1[^>]*>Save anything\./);
+  assert.match(html, /Sample workspace/);
+  assert.match(html, /id="sample-search"/);
   assert.match(html, /How LifeInbox works/);
   assert.match(html, /<footer\b/);
   assert.match(html, /href="\/sign-in"/);

@@ -239,7 +239,7 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: tes
   async function register(email) {
     const response = await auth("/sign-up/email", { payload: { name: "LifeInbox Test", email, password, callbackURL: "/sign-in" } });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true });
+    assert.deepEqual(await response.json(), { ok: true, next: "/verify-email" });
     assert.ok(!response.headers.getSetCookie().some((value) => value.includes("session_token=")));
     const row = await db.query(
       `SELECT u.id AS subject, i.owner_id,
@@ -313,6 +313,22 @@ test("Authentication and owner-scoped routes against PostgreSQL", { timeout: tes
     const verified = await request(linkMail.link);
     assert.equal(verified.status, 302);
     assert.equal(new URL(verified.headers.get("location"), base).pathname, "/sign-in");
+  });
+
+  await t.test("repeat signup goes to sign-in for verified and unverified emails", async () => {
+    await emailMessage(first, "Verify your LifeInbox email");
+    const identifiers = [first, second].map((email) => `email-verification-otp-${email}`);
+    const selectCodes = 'SELECT identifier, value, "expiresAt" FROM auth.verification WHERE identifier = ANY($1) ORDER BY identifier';
+    const before = await db.query(selectCodes, [identifiers]);
+    for (const email of [first, second]) {
+      const response = await auth("/sign-up/email", {
+        payload: { name: "Repeat Signup Fixture", email: email.toUpperCase(), password: `${password}different`, callbackURL: "/sign-in" },
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { ok: true, next: "/sign-in" });
+      assert.equal(response.headers.getSetCookie().length, 0);
+    }
+    assert.deepEqual((await db.query(selectCodes, [identifiers])).rows, before.rows);
   });
 
   await t.test("a new verification code replaces an expired code and can be used once", async () => {
